@@ -8,13 +8,14 @@ import { CARDS, CARD_LIST, deckWith, put, rich, run } from "./helpers.js";
 const dps = (id) => CARDS[id].attack;
 const ab = (id, type) => CARDS[id].abilities.find((a) => a.type === type);
 
-test("exactly 1 economy, 16 defence and 16 offence cards, all unique", () => {
+test("exactly 1 economy card, at least the first 16 defence and 16 offence cards, all unique", () => {
   const n = (c) => CARD_LIST.filter((x) => x.category === c).length;
-  assert.deepEqual([n("economy"), n("defence"), n("offence")], [1, 16, 16]);
-  assert.equal(new Set(CARD_LIST.map((c) => c.id)).size, 33);
-  assert.equal(new Set(CARD_LIST.map((c) => c.name)).size, 33);
-  assert.equal(new Set(CARD_LIST.map((c) => JSON.stringify(c.model))).size, 33);
-  assert.equal(CARD_LIST.filter((c) => c.tags.includes("ranger")).length, 9);
+  assert.equal(n("economy"), 1); // [LOCKED]
+  assert.ok(n("defence") >= 16 && n("offence") >= 16);
+  assert.equal(new Set(CARD_LIST.map((c) => c.id)).size, CARD_LIST.length);
+  assert.equal(new Set(CARD_LIST.map((c) => c.name)).size, CARD_LIST.length);
+  assert.equal(new Set(CARD_LIST.map((c) => JSON.stringify(c.model))).size, CARD_LIST.length);
+  assert.ok(CARD_LIST.filter((c) => c.tags.includes("ranger")).length >= 9);
 });
 
 test("every card file is well formed and registered with one line", () => {

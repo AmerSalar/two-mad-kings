@@ -25,7 +25,7 @@ export const READY_DECKS = Object.freeze([
     id: "siege-works",
     name: "Siege Works",
     text: "Engines, tunnels and ladders to break any line.",
-    cards: ["farmer", "javelin-thrower", "slinger", "ballista-crew", "catapult-crew", "shield-bearer", "caltrop-engineer",
+    cards: ["farmer", "javelin-thrower", "slinger", "powder-trapper", "catapult-crew", "shield-bearer", "caltrop-engineer",
       "helmeted-spearman", "runner", "ladder-carrier", "sapper", "war-wagon", "armoured-knight"],
   },
 ]);

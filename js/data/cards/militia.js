@@ -9,7 +9,7 @@ export default {
   speed: 0.4,
   attack: { damage: 40, every: 1, shot: "melee" },
   abilities: [],
-  model: { body: "light", head: "cap", weapon: "axe", cloth: "linen" },
+  model: { body: "light", head: "cap", weapon: "axe", cloth: "gambeson" },
   sound: { place: "shout", attack: "chop", pitch: 1 },
   text: "A steady basic attacker.",
 };

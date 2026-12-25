@@ -158,6 +158,10 @@ function fakeWorker() {
   return w;
 }
 const soon = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+/** Waits for a condition. A fixed pause is not enough on a busy computer. */
+const until = async (ok, ms = 4000) => {
+  for (const end = performance.now() + ms; !ok(); await soon(5)) if (performance.now() > end) throw new Error(`timed out waiting for ${ok}`);
+};
 function room() {
   const workers = [];
   const host = new HostSession({ name: "Ann", makeWorker: () => (workers.push(fakeWorker()), workers.at(-1)) });
@@ -180,44 +184,84 @@ test("host and guest: join, ready, play, reconnect, finish, rematch", async () =
   const { host, guest, log, links, workers, has } = room();
   try {
     await guest.join();
-    await soon();
+    await until(() => guest.peerName);
     assert.equal(host.peerName, "Bob");
     assert.equal(guest.peerName, "Ann");
     guest.setReady(true, KINGS.slice(0, 5));
-    await soon();
+    await until(() => has("guest", "badDeck"));
     assert.ok(has("guest", "badDeck") && !host.ready[1], "an invalid deck cannot be readied");
     guest.setReady(true, READY_DECKS[1].cards);
     host.setReady(true, KINGS);
-    await soon();
-    assert.ok(host.playing && guest.playing);
+    await until(() => host.playing && guest.playing);
     assert.equal(log.guest.find((x) => x[0] === "start")[1].side, 1);
     guest.command(place(1, "farmer", 0, -2));
     host.command(place(1, "farmer", 0, -2));
-    await soon();
     const srv = workers[0].server;
+    await until(() => srv.queue.length === 2);
     for (let i = 0; i < 8; i++) srv.step();
     assert.deepEqual(srv.match.farmers.map((f) => f.length), [1, 1]);
     // the connection drops, and the guest comes back
     links[0].close();
     assert.equal(srv.paused, true);
-    await soon(80);
-    assert.equal(srv.paused, false, "resumes after the guest returns");
-    assert.ok(log.guest.filter((x) => x[0] === "message" && x[1].k === "sync").length >= 2, "full resync");
+    await until(() => !srv.paused); // resumes after the guest returns
+    await until(() => log.guest.filter((x) => x[0] === "message" && x[1].k === "sync").length >= 2); // full resync
     // finish and play again
     srv.match.hitCastle(1, 1e6);
     srv.step();
-    await soon();
-    assert.ok(!host.playing && !guest.playing);
+    await until(() => !host.playing && !guest.playing);
     guest.setReady(true, KINGS);
     host.setReady(true, KINGS);
-    await soon();
-    assert.ok(host.playing && workers.length === 2);
+    await until(() => host.playing && workers.length === 2);
     host.close();
-    await soon();
+    await until(() => has("guest", "ended"));
     assert.deepEqual(log.guest.at(-1), ["ended", "hostLeft"]);
   } finally {
     host.close();
     guest.close();
+  }
+});
+
+test("a guest who reloads the page comes back into the match", async () => {
+  const { host, guest, log, workers, connect } = room();
+  let again = null;
+  try {
+    await guest.join();
+    await until(() => host.peerName === "Bob");
+    assert.equal(guest.ticket(), null, "no ticket outside a match");
+    guest.setReady(true, KINGS);
+    host.setReady(true, KINGS);
+    await until(() => guest.playing);
+    const srv = workers[0].server;
+    guest.command(place(7, "farmer", 0, -2));
+    await until(() => srv.lastSeq[1] === 7);
+    srv.step();
+    const resume = JSON.parse(JSON.stringify(guest.ticket()));
+    guest.away();
+    await until(() => srv.paused);
+    again = new GuestSession({ name: "Bob", connect, resume });
+    const got = [];
+    for (const e of ["start", "message", "ended"]) again.on(e, (x) => got.push([e, x]));
+    await again.join();
+    await until(() => got.some((x) => x[1]?.k === "sync"));
+    assert.deepEqual(got[0], ["start", { side: 1, deck: KINGS }]);
+    assert.equal(got.find((x) => x[1]?.k === "sync")[1].seq, 7, "commands count on from the last one");
+    assert.equal(srv.paused, false);
+    assert.ok(host.playing && !log.host.some((x) => x[0] === "left"));
+    // the same ticket is worthless once the seat is free again
+    again.close();
+    await until(() => !host.playing);
+    const late = new GuestSession({ name: "Bob", connect, resume });
+    try {
+      await late.join();
+      await until(() => host.peerName === "Bob" && late.token !== resume.token);
+      assert.equal(late.playing, false);
+    } finally {
+      late.close();
+    }
+  } finally {
+    host.close();
+    guest.close();
+    again?.close();
   }
 });
 

@@ -67,7 +67,8 @@ export class MeshBuilder {
       scale: mat.scale ?? 1.6,
     };
   }
-  tri(a, b, c, s, shade = null, normals = null) {
+  /** skin: for each corner null or [bone, x, y, z], a bone and where it sits in this space. */
+  tri(a, b, c, s, shade = null, normals = null, skin = null) {
     const M = this.stack.at(-1);
     const flip = M.determinant() < 0;
     const p = [a, b, c].map((q) => v3.set(...q).applyMatrix4(M).toArray());
@@ -87,35 +88,43 @@ export class MeshBuilder {
       const q = p[i];
       const n = N[i];
       const k = shade ? shade[i] : 1;
-      this.pos.push(...q);
+      const j = skin?.[i];
+      if (j) this.pos.push(q[0] - j[1], q[1] - j[2], q[2] - j[3]);
+      else this.pos.push(...q);
       this.nor.push(...n);
       // Box mapping: the texture follows the surface without any hand-made UVs.
       const ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
       const uvs = ax > ay && ax > az ? [q[2], q[1]] : ay > az ? [q[0], q[2]] : [q[0], q[1]];
       this.uv.push(uvs[0] * s.scale, uvs[1] * s.scale);
       this.col.push(s.color[0] * k, s.color[1] * k, s.color[2] * k);
-      this.data.push(this.bone, s.layer, s.team, s.shine);
+      this.data.push(j ? j[0] : this.bone, s.layer, s.team, s.shine);
       this.stage.push(...this.range);
       this.chunk.push(...(this.chunkAt ?? [0, 0, 0]));
     }
   }
-  quad(a, b, c, d, s, shade, normals) {
-    this.tri(a, b, c, s, shade && [shade[0], shade[1], shade[2]], normals && [normals[0], normals[1], normals[2]]);
-    this.tri(a, c, d, s, shade && [shade[0], shade[2], shade[3]], normals && [normals[0], normals[2], normals[3]]);
+  quad(a, b, c, d, s, shade, normals, skin) {
+    this.tri(a, b, c, s, shade && [shade[0], shade[1], shade[2]], normals && [normals[0], normals[1], normals[2]], skin && [skin[0], skin[1], skin[2]]);
+    this.tri(a, c, d, s, shade && [shade[0], shade[2], shade[3]], normals && [normals[0], normals[2], normals[3]], skin && [skin[0], skin[2], skin[3]]);
   }
 
   // ---- shapes ----
   /**
-   * A tube through rings along Y. Each ring is [y, rx, rz, offsetX, offsetZ, shade].
+   * A tube through rings along Y. Each ring is [y, rx, rz, offsetX, offsetZ, shade, joint].
    * Good for limbs, bodies, helmets, towers and poles.
+   * joint: [bone, x, y, z] when the ring follows another bone, so that one tube bends smoothly over
+   * an elbow or a knee; or a function from the angle around the tube to such a joint.
    */
   loft(mat, rings, sides = 7, { capTop = true, capBottom = true, flat = false, arc = 1, turn = 0 } = {}) {
     const s = this.style(mat);
     if (rings[0][0] > rings.at(-1)[0]) rings = rings.slice().reverse();
-    sides = this.low ? Math.max(3, Math.round(sides * 0.5)) : Math.max(4, Math.round(sides * 0.76));
+    if (this.low && rings.length > 3) rings = rings.filter((_, i) => i % 2 === 0 || i === rings.length - 1);
+    if (this.low && rings.length === 3 && rings[1][0] === 0) rings = [rings[0], rings[2]]; // barrels
+    sides = this.low ? Math.max(3, Math.round(sides * 0.45)) : Math.max(4, Math.round(sides * 0.76));
     const open = arc < 1;
     const ang = (i) => turn + (i / sides) * Math.PI * 2 * arc;
     const pt = (r, i) => [Math.sin(ang(i)) * r[1] + (r[3] ?? 0), r[0], Math.cos(ang(i)) * r[2] + (r[4] ?? 0)];
+    const joint = (r, i) => (typeof r[6] === "function" ? r[6](ang(i)) : r[6]) ?? null;
+    const skinned = rings.some((r) => r[6]);
     for (let k = 0; k < rings.length - 1; k++) {
       const a = rings[k];
       const b = rings[k + 1];
@@ -130,14 +139,14 @@ export class MeshBuilder {
       for (let i = 0; i < sides; i++) {
         const n = (j, sl) => [Math.sin(ang(j)), sl, Math.cos(ang(j))];
         const shade = [a[5] ?? 1, a[5] ?? 1, b[5] ?? 1, b[5] ?? 1];
-        this.quad(pt(a, i), pt(a, i + 1), pt(b, i + 1), pt(b, i), s, shade, flat ? null : [n(i, sa), n(i + 1, sa), n(i + 1, sb), n(i, sb)]);
-        if (open) this.quad(pt(b, i), pt(b, i + 1), pt(a, i + 1), pt(a, i), s, shade.map((v) => v * 0.6));
+        this.quad(pt(a, i), pt(a, i + 1), pt(b, i + 1), pt(b, i), s, shade, flat ? null : [n(i, sa), n(i + 1, sa), n(i + 1, sb), n(i, sb)], skinned && [joint(a, i), joint(a, i + 1), joint(b, i + 1), joint(b, i)]);
+        if (open) this.quad(pt(b, i), pt(b, i + 1), pt(a, i + 1), pt(a, i), s, shade.map((v) => v * 0.6), null, skinned && [joint(b, i), joint(b, i + 1), joint(a, i + 1), joint(a, i)]);
       }
     }
     const cap = (r, top) => {
       for (let i = 1; i < sides - 1; i++) {
         const t = [pt(r, 0), pt(r, i), pt(r, i + 1)];
-        this.tri(...(top ? t : [t[0], t[2], t[1]]), s, [r[5] ?? 1, r[5] ?? 1, r[5] ?? 1]);
+        this.tri(...(top ? t : [t[0], t[2], t[1]]), s, [r[5] ?? 1, r[5] ?? 1, r[5] ?? 1], null, r[6] && [joint(r, 0), joint(r, top ? i : i + 1), joint(r, top ? i + 1 : i)]);
       }
     };
     if (!open && capTop && rings.at(-1)[1] > 0.004) cap(rings.at(-1), true);
@@ -146,6 +155,7 @@ export class MeshBuilder {
   }
   /** A box around the origin. `low` darkens the bottom a little, like dirt and soft shadow. */
   box(mat, w, h, d, { taper = 1, shadeLow = 0.78 } = {}) {
+    if (this.low && Math.max(w, h, d) < 0.09) return this; // smaller than a pixel from far away
     const s = this.style(mat);
     const x = w / 2, y = h / 2, z = d / 2;
     const X = x * taper, Z = z * taper;
@@ -167,7 +177,8 @@ export class MeshBuilder {
     const len = d.length();
     q4.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
     this.stack.push(this.stack.at(-1).clone().multiply(new THREE.Matrix4().compose(a, q4, ONE)));
-    this.loft(mat, [[0, r0, r0], [len, r1, r1]], sides);
+    const caps = Math.max(r0, r1) > 0.012; // the ends of thin sticks are too small to see
+    this.loft(mat, [[0, r0, r0], [len, r1, r1]], sides, { capTop: caps, capBottom: caps });
     return this.end();
   }
   ball(mat, r, sides = 7, squash = 1, rows = 4) {
@@ -179,7 +190,7 @@ export class MeshBuilder {
     return this.loft(mat, rings, sides, { capTop: false, capBottom: false });
   }
   /** A flat outline (points in XY, counter-clockwise) with thickness and an optional bulge. */
-  plate(mat, points, thick, { bulge = 0, back = null } = {}) {
+  plate(mat, points, thick, { bulge = 0, back = null, frontOnly = false } = {}) {
     const s = this.style(mat);
     const b = this.style(back ?? mat);
     const cx = points.reduce((n, p) => n + p[0], 0) / points.length;
@@ -188,8 +199,9 @@ export class MeshBuilder {
     points.forEach((p, i) => {
       const q = points[(i + 1) % points.length];
       this.tri([cx, cy, t + bulge], [...p, t], [...q, t], s, [1.06, 0.9, 0.9]);
+      if (frontOnly) return;
       this.tri([cx, cy, -t + bulge * 0.7], [...q, -t], [...p, -t], b, [0.8, 0.7, 0.7]);
-      this.quad([...p, -t], [...q, -t], [...q, t], [...p, t], b, [0.7, 0.7, 0.7, 0.7]);
+      if (!this.low || thick > 0.03) this.quad([...p, -t], [...q, -t], [...q, t], [...p, t], b, [0.7, 0.7, 0.7, 0.7]);
     });
     return this;
   }
@@ -205,18 +217,35 @@ export class MeshBuilder {
     }
     return this;
   }
+  /** Triangles that can be visible at the same time: damaged looks replace the whole ones. */
   get triangles() {
-    return this.pos.length / 9;
+    const n = [0, 0, 0];
+    for (let i = 0; i < this.stage.length; i += 9) for (let s = 0; s < 3; s++) if (s >= this.stage[i] && s < this.stage[i + 1]) n[s]++;
+    return Math.max(...n);
   }
+  /** Corners that are the same in every way are stored once: the graphics card then has far less to do. */
   build(target = new THREE.BufferGeometry()) {
-    const set = (name, list, n) => target.setAttribute(name, new THREE.BufferAttribute(new Float32Array(list), n));
-    set("position", this.pos, 3);
-    set("normal", this.nor, 3);
-    set("uv", this.uv, 2);
-    set("color", this.col, 3);
-    set("aData", this.data, 4);
-    set("aStage", this.stage, 3);
-    set("aChunk", this.chunk, 3);
+    const parts = [["position", this.pos, 3], ["normal", this.nor, 3], ["uv", this.uv, 2], ["color", this.col, 3], ["aData", this.data, 4], ["aStage", this.stage, 3], ["aChunk", this.chunk, 3]];
+    const total = this.pos.length / 3;
+    const index = new Uint32Array(total);
+    const first = []; // the original corner behind each kept one
+    const seen = new Map();
+    for (let i = 0; i < total; i++) {
+      let key = "";
+      for (const [, list, n] of parts) for (let k = 0; k < n; k++) key += Math.round(list[i * n + k] * 2048) + ",";
+      let at = seen.get(key);
+      if (at === undefined) {
+        seen.set(key, (at = first.length));
+        first.push(i);
+      }
+      index[i] = at;
+    }
+    for (const [name, list, n] of parts) {
+      const out = new Float32Array(first.length * n);
+      first.forEach((from, i) => { for (let k = 0; k < n; k++) out[i * n + k] = list[from * n + k]; });
+      target.setAttribute(name, new THREE.BufferAttribute(out, n));
+    }
+    target.setIndex(new THREE.BufferAttribute(first.length < 65536 ? new Uint16Array(index) : index, 1));
     return target;
   }
 }

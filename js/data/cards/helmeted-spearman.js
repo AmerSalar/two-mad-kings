@@ -11,5 +11,5 @@ export default {
   abilities: [],
   model: { body: "medium", head: "kettle", weapon: "spear", shield: "round", cloth: "gambeson", stages: 2 },
   sound: { place: "chain", attack: "stab", pitch: 1 },
-  text: "Twice as tough as Militia. Loses the helmet at half HP.",
+  text: "Much tougher than Militia. Loses the helmet at half HP.",
 };

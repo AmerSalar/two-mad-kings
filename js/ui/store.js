@@ -24,6 +24,25 @@ const save = (name, value) => {
     localStorage.setItem(`${KEY}:${name}`, JSON.stringify(value));
   } catch { /* private window or full storage: carry on without saving */ }
 };
+/** A guest's way back into a running match after reloading. Kept for this tab only. */
+export const ticket = {
+  save(value) {
+    try {
+      sessionStorage.setItem(`${KEY}:match`, JSON.stringify({ ...value, at: Date.now() }));
+    } catch { /* storage is blocked: a reload then ends the match */ }
+  },
+  /** Returns { code, token, deck } once, if it is fresh and well formed. */
+  take(maxAgeMs) {
+    try {
+      const t = JSON.parse(sessionStorage.getItem(`${KEY}:match`));
+      sessionStorage.removeItem(`${KEY}:match`);
+      const age = Date.now() - t?.at;
+      return age >= 0 && age < maxAgeMs && typeof t.code === "string" && typeof t.token === "string" && Array.isArray(t.deck) ? t : null;
+    } catch {
+      return null;
+    }
+  },
+};
 const cleanKeys = (k) => {
   const out = { ...DEFAULT_KEYS, slots: DEFAULT_KEYS.slots.slice() };
   if (k && typeof k === "object") {

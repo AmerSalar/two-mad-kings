@@ -1,7 +1,7 @@
 // Arms after a delay, then blasts whatever steps on the tile. Works on tunnelling troops too.
 export default {
   type: "mine",
-  value: (p) => p.damage * 0.055 - p.arm * 1.5,
+  value: (p) => p.damage * 0.067 - p.arm * 1.5,
   tick(sim, unit, p) {
     if (!unit.armed) {
       if (sim.time - unit.born < p.arm) return;

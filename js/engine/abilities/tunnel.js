@@ -1,7 +1,7 @@
 // Goes underground at the first defender. Only ground damage reaches it down there.
 export default {
   type: "tunnel",
-  value: (p) => p.distance * 15,
+  value: (p) => p.distance * 9.2,
   blocked(sim, unit, target, p) {
     if (unit.vars.tunnelled || target.kind !== "defence") return false;
     unit.vars.tunnelled = true;

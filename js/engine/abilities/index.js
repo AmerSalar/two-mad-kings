@@ -9,6 +9,7 @@
 //   launch(sim, unit, shot, p)             change a shot as it is fired
 //   passing(sim, unit, shot, p)            a friendly straight shot crosses this tile
 //   value(p, card)                         worth in wheat, for the power budget
+//   instead: true                          the ability replaces the weapon (power budget only)
 import produce from "./produce.js";
 import slow from "./slow.js";
 import pierce from "./pierce.js";

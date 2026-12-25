@@ -9,7 +9,7 @@ export default {
   speed: 0.75,
   attack: { damage: 60, every: 1, shot: "melee" },
   abilities: [],
-  model: { body: "horse", head: "greathelm", weapon: "lance", shield: "heater", cloth: "plate" },
+  model: { body: "horse", head: "greathelm", weapon: "lance", shield: "heater", cloth: "surcoat" },
   sound: { place: "horse", attack: "sword", pitch: 0.8 },
   text: "A mounted charge: fast and very tough. Too heavy for ladders.",
 };

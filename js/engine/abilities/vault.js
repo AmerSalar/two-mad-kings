@@ -1,7 +1,7 @@
 // Jumps over the first defender it meets, once. Tall defenders cannot be vaulted.
 export default {
   type: "vault",
-  value: () => 45,
+  value: () => 17,
   blocked(sim, unit, target, p) {
     if (unit.vars.vaulted || target.kind !== "defence") return false;
     unit.vars.vaulted = true;

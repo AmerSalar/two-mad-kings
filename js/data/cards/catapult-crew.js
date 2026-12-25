@@ -10,7 +10,7 @@ export default {
   abilities: [
     { type: "splash", radius: 1, fraction: 0.5 },
   ],
-  model: { body: "catapult", head: "cap", weapon: "none", cloth: "leather" },
+  model: { body: "catapult", head: "arming", weapon: "none", cloth: "leather" },
   sound: { place: "wood", attack: "catapult", pitch: 1 },
   text: "Lobs boulders. Enemies within 1 tile, even in neighbouring lanes, take half damage.",
 };

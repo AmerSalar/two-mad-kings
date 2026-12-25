@@ -8,7 +8,7 @@ export default {
   hp: 300,
   attack: { damage: 33, every: 1.8, range: 9, shot: "lob", ammo: "stone" },
   abilities: [],
-  model: { body: "light", head: "bare", weapon: "sling", cloth: "linen", extra: "pouch" },
+  model: { body: "light", head: "coif", weapon: "sling", cloth: "linen", extra: "pouch" },
   sound: { place: "cloth", attack: "sling", pitch: 1 },
   text: "Lobs stones that go over shields.",
 };

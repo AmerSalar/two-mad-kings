@@ -193,7 +193,8 @@ export class Hud {
     for (const p of this.pending) if (p.card && CARDS[p.card].category !== "offence") o.set(p.lane * 64 + p.tile, p);
   }
   send(cmd) {
-    this.session.command({ v: NETWORK.protocol, seq: ++this.seq, ...cmd });
+    this.seq = Math.max(this.seq, this.view.lastSeq) + 1;
+    this.session.command({ v: NETWORK.protocol, seq: this.seq, ...cmd });
   }
   /** Clicking the map while a card or the shovel is held. */
   use(px, py, keep) {

@@ -11,7 +11,7 @@ export default {
   abilities: [
     { type: "vault", speedAfter: 0.4 },
   ],
-  model: { body: "light", head: "band", weapon: "pole", cloth: "leather", gait: "run" },
+  model: { body: "light", head: "arming", weapon: "pole", cloth: "leather", gait: "run" },
   sound: { place: "shout", attack: "stab", pitch: 1.15 },
   text: "Runs in and vaults the first defender it meets, except a Tower Guard. Then slows down.",
 };

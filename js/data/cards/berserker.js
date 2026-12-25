@@ -12,7 +12,7 @@ export default {
     { type: "shield", hp: 280, ignores: ["lob"] },
     { type: "enrage", speed: 2, rate: 2 },
   ],
-  model: { body: "bare", head: "wild", weapon: "twinaxe", shield: "round-old", cloth: "fur" },
+  model: { body: "bare", head: "wild", weapon: "beardaxe", shield: "round-old", cloth: "fur" },
   sound: { place: "roar", attack: "chop", pitch: 0.85 },
   text: "When the 280 HP shield breaks, speed and attack rate double.",
 };

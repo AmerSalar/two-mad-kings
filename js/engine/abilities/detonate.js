@@ -5,7 +5,8 @@ const boom = (sim, unit, p) => {
 };
 export default {
   type: "detonate",
-  value: (p) => p.damage * 0.085 + p.castle * 0.06,
+  instead: true, // it blows up and never uses its weapon
+  value: (p) => p.damage * p.radius * 0.004 + p.castle * 0.008, // little, because the blast also costs the whole troop
   blocked(sim, unit, target, p) {
     const reach = Math.ceil(p.radius);
     for (let lane = unit.lane - reach; lane <= unit.lane + reach; lane++) {

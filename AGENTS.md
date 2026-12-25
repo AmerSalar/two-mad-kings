@@ -79,15 +79,15 @@ export default {
   id: "pikeman",
   name: "Pikeman",
   category: "defence",            // "defence" or "offence"
-  tags: ["melee"],                // see below
-  cost: 110,                      // always more than the Farmer
-  recharge: 14,                   // seconds
-  hp: 700,
-  attack: { damage: 60, every: 1.5, range: 1, shot: "melee" },
+  tags: ["blocker", "melee"],     // see below
+  cost: 95,                       // always more than the Farmer
+  recharge: 12,                   // seconds
+  hp: 1000,
+  attack: { damage: 35, every: 1.5, range: 1, shot: "melee" },
   abilities: [],                  // for example [{ type: "slow", factor: 0.4, duration: 3 }]
   model: { body: "medium", head: "kettle", weapon: "spear", cloth: "gambeson" },
   sound: { place: "chain", attack: "stab", pitch: 0.9 },
-  text: "Stabs the first enemy in front of him.",
+  text: "Holds the line, and stabs the first enemy in front of him.",
 };
 ```
 
@@ -113,7 +113,7 @@ Fields:
 
 ## 4. Balance: the three checks
 
-**Power budget** (`node tools/balance/power.js`): says what a card should cost according to its numbers. Archer, Shield Bearer and Militia fix the scale. A card may be 10% off at most. Too expensive or too cheap? Change the cost, HP, damage or recharge of the new card.
+**Power budget** (`node tools/balance/power.js`): says what a card should cost according to its numbers. Archer, Shield Bearer and Militia fix the scale. Its constants were fitted to the first 33 cards after the simulator had found those fair, so it is a first estimate for a new card, and the simulator has the last word. A card may be 10% off at most. Too expensive or too cheap? Change the cost, HP, damage or recharge of the new card.
 
 **Lane tests** (`node tools/balance/lanes.js`): single lanes at equal wheat, useful counters, and two guard rails: two unattended Archers do not hold forever, and one cheap troop needs minutes for a castle.
 
@@ -132,9 +132,9 @@ When it fails:
 
 **Ability.** One file in `js/engine/abilities/` and one line in its `index.js`, which lists all hooks. An ability is an object with a `type`, a `value(p, card)` (its worth in wheat for the power budget), and hooks such as `tick`, `spawn`, `blocked`, `damaged`, `launch`. `p` is the entry in the card file, so every number stays in the card. Keep state in `unit.vars`. Never name a card inside an ability: use tags. If the bot should use it well, teach `js/ai/bot.js` about the ability `type`, not about the card.
 
-**Model part.** People are built in `js/render/models.js` from `body`, `head`, `weapon`, `shield`, `cloth` and `extra`. A new hat is one function in `HEADS`, a new weapon one in `WEAPONS`. Use the existing material colours, `TEAM(...)` for team-coloured cloth, and `if (!b.low)` for details that may vanish far away. Body types with other bones (horse, wagon) are in `BODIES`, with their rig in `anim.js`. Real proportions, muted colours, no outlines.
+**Model part.** People are built in `js/render/models.js` from `body`, `head`, `weapon`, `shield`, `cloth` and `extra`. A new hat is one function in `HEADS`, a new weapon one in `WEAPONS`. Weapons have their grip at the origin, point along +Y, and their edge looks along +Z. Everything a person wears or carries could have existed around 1350-1450: no horned or winged helmets. A ring of a tube can follow another bone (the `joint` in `loft`), so sleeves, legs and coats bend instead of breaking. Use the existing material colours, `TEAM(...)` for team-coloured cloth, and `if (!b.low)` for details that may vanish far away. Body types with other bones (horse, wagon) are in `BODIES`, with their rig in `anim.js`. Real proportions, muted colours, no outlines.
 
-**Movement.** `js/render/anim.js` poses the bones for each clip and bakes them into a texture. The style of an attack follows from `weapon`.
+**Movement.** `js/render/anim.js` poses the bones for each clip and bakes them into a texture. The style of an attack follows from `weapon`. A pose says where the hands, the weapon and the feet are, in metres; arms and legs then bend by themselves. `two` puts the left hand on the same shaft. A blow or shot lands at t = 0. `STRIDE` must stay the distance the feet really cover, or troops slide.
 
 **Icon.** Card portraits are photographs of the 3D model, made at start-up: there is nothing to draw. Interface icons are small SVGs in `js/ui/icons.js`.
 
@@ -143,10 +143,11 @@ When it fails:
 ## 6. Performance and network limits
 
 - 60 fps at 1920x1080, Medium, on a laptop with integrated graphics. Stress case: `?bench=1`.
-- Under 150 draw calls and about 500,000 visible triangles. About 400-900 triangles for a person, and never over 1,500.
+- Under 150 draw calls and about 500,000 visible triangles. A person has 1,000-1,500 triangles, never more (counting only what shows at the same time, and without a machine or a field of caltrops), and about 400-750 in the simple model, which is used for shadows, crowds and slow computers.
 - One draw call per card type: never a mesh per unit. No new objects in code that runs every frame. Particles, shots and sounds come from pools.
-- One light with shadows. Lower the quality before the game falls under 60 fps.
+- One light with shadows. Before the game falls under 60 fps it goes down the steps in `js/config/quality.js`.
 - Commands: `{ v, seq, type, card, lane, tile }`. The server checks state, deck, wheat, recharge, tile, owner and rate. The guest's browser only asks, it never decides.
+- A guest who reloads the page comes back with a ticket kept in `sessionStorage` (room code, token, deck).
 - **Never** send a player the opponent's wheat, deck or recharge times. A test checks this.
 - Snapshots: about 10 per second, unreliable channel, at most 90 units per packet. Events that matter go over the reliable channel.
 - Changed the messages? Raise `NETWORK.protocol`. Changed cards? `CARD_VERSION` changes by itself, and players with different versions get a clear message.

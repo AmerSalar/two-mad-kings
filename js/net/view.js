@@ -31,6 +31,7 @@ export class ClientView {
     this.unknown = 0;
     this.frozenAt = null;
     this.income = 0;
+    this.lastSeq = 0;
   }
   on(fn) {
     this.listeners.add(fn);
@@ -89,6 +90,7 @@ export class ClientView {
     this.units.clear();
     this.shots.clear();
     this.unknown = 0;
+    if (num(msg.seq, 0, 1e9)) this.lastSeq = msg.seq; // after a reload, commands count on from here
     this.emit({ t: "reset" });
     for (const row of msg.units) if (Array.isArray(row)) this.addUnit(row, msg.t, true);
     msg.castles.forEach((hp, side) => { if (side < 2 && num(hp, 0, 1e7)) this.castles[side] = hp; });

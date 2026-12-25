@@ -12,7 +12,7 @@ import { NETWORK } from "./config/network.js";
 import { h } from "./ui/dom.js";
 import { Hud } from "./ui/hud.js";
 import * as screens from "./ui/screens.js";
-import { Store } from "./ui/store.js";
+import { Store, ticket } from "./ui/store.js";
 
 document.title = TITLE;
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -21,7 +21,7 @@ const later = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class App {
   async start() {
-    this.root = document.getElementById("ui");0
+    this.root = document.getElementById("ui");
     this.canvas = document.getElementById("game");
     this.screen = h("div", { class: "screen" });
     this.over = h("div", { class: "overlay", hidden: true });
@@ -42,14 +42,23 @@ class App {
     this.hud = new Hud(this, this.root);
     this.root.append(this.over, this.banner, this.notes);
     for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => this.sound.unlock());
-    addEventListener("beforeunload", () => this.session?.close());
+    addEventListener("beforeunload", () => {
+      const back = this.session?.ticket?.();
+      if (!back) return this.session?.close();
+      ticket.save({ ...back, code: this.room.code });
+      this.session.away();
+    });
     const query = new URLSearchParams(location.search);
     if (query.has("bench")) {
       const { startBench } = await import("./bench.js");
       this.screen.replaceChildren();
       this.screen.hidden = true;
       this.bench = startBench(this, query);
-    } else this.menu();
+    } else {
+      const back = ticket.take(NETWORK.reconnectSeconds * 1000);
+      if (back) this.joinRoom(back.code, back);
+      else this.menu();
+    }
     let last = performance.now();
     const loop = (t) => {
       requestAnimationFrame(loop);
@@ -205,10 +214,11 @@ class App {
       if (this.session === session) this.fail(e.code ?? "broker");
     }
   }
-  async joinRoom(code) {
+  /** back: the ticket of a guest who reloaded the page during a match. */
+  async joinRoom(code, back = null) {
     this.endSession();
-    this.show(screens.waiting(this, "Looking for the room..."));
-    const session = new GuestSession({ name: this.store.settings.name, connect: () => joinRoom(code) });
+    this.show(screens.waiting(this, back ? "Returning to your match..." : "Looking for the room..."));
+    const session = new GuestSession({ name: this.store.settings.name, connect: () => joinRoom(code), resume: back });
     this.wire(session);
     this.room = { code, session, isHost: false };
     try {

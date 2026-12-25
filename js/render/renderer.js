@@ -44,6 +44,7 @@ export class GameRenderer {
     this.zoom = 1;
     this.goalZoom = 1;
     this.scale = 1;
+    this.step = 0; // how far down AUTO_SCALE.steps
     this.frames = [];
     this.view = null;
     this.sounds = null;
@@ -65,6 +66,13 @@ export class GameRenderer {
     this.sun.shadow.normalBias = 0.035;
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 70;
+    // Shadows are drawn from the simple models. Three.js asks for this matrix just before it draws them,
+    // when it has already noted the full models for the picture itself.
+    const { shadow } = this.sun;
+    shadow.updateMatrices = (light) => {
+      Object.getPrototypeOf(shadow).updateMatrices.call(shadow, light);
+      this.units.forShadows(true);
+    };
     this.scene.add(this.sky, this.sun, this.sun.target);
     this.scene.fog = new THREE.Fog(0xb9a884, 44, 105);
   }
@@ -73,14 +81,9 @@ export class GameRenderer {
     const q = this.quality;
     this.gl.shadowMap.enabled = q.shadows > 0;
     this.sun.castShadow = q.shadows > 0;
-    if (q.shadows) {
-      this.sun.shadow.mapSize.set(q.shadows, q.shadows);
-      this.sun.shadow.map?.dispose();
-      this.sun.shadow.map = null;
-    }
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     if (this.world.grass.count !== q.grass) this.world.makeGrass(q.grass);
-    this.scale = 1;
+    this.setStep(0);
     this.resize();
   }
   resize() {
@@ -453,15 +456,17 @@ export class GameRenderer {
     this.castles.update(dt);
     this.farms(now);
     if (!this.menu) this.units.update(this.view, this.layout, now);
-    this.units.setDetail(this.quality.detail === "low" || this.zoom < 0.95);
+    const many = this.quality.crowd * (this.units.lowDetail ? 0.8 : 1); // no flicker around the limit
+    this.units.setDetail(this.zoom < 0.95 || (this.view?.units.size ?? 0) > many || AUTO_SCALE.steps[this.step].simple);
     this.drawMarkers(this.time);
     this.drawBars();
     this.ambience(dt);
     this.effects.update(this.view?.frozenAt != null ? 0 : dt, now);
     this.gl.info.reset();
+    if (this.stand) this.drawStand(dt);
     this.gl.setScissorTest(false);
     this.gl.render(this.scene, this.camera);
-    if (this.stand) this.drawStand(dt);
+    this.units.forShadows(false);
     this.adapt(dt);
   }
   /** The shadow map covers just what the camera can see. */
@@ -476,12 +481,12 @@ export class GameRenderer {
       c.bottom = -15;
       c.updateProjectionMatrix();
     }
-    const step = (w * 2) / this.quality.shadows; // move in whole texels, so edges do not crawl
+    const step = (w * 2) / this.sun.shadow.mapSize.x; // move in whole texels, so edges do not crawl
     const x = Math.round(this.x / step) * step;
     this.sun.position.set(x - 13, 22, 13);
     this.sun.target.position.set(x, 0, -1);
   }
-  /** Lowers the drawing resolution before the game may fall under 60 fps, and raises it again. */
+  /** Goes down the ladder of AUTO_SCALE.steps before the game may fall under 60 fps, and up again. */
   adapt(dt) {
     const ms = dt * 1000;
     if (ms > 250) return void (this.frames.length = 0);
@@ -493,20 +498,39 @@ export class GameRenderer {
     this.fps = 1000 / mean;
     this.frames.length = 0;
     if (!this.settings.autoScale) return;
-    if (mean > AUTO_SCALE.targetMs * 1.06 && this.scale > AUTO_SCALE.min) {
-      this.scale = Math.max(AUTO_SCALE.min, this.scale - AUTO_SCALE.step);
+    if (mean > AUTO_SCALE.targetMs * 1.06 && this.step < AUTO_SCALE.steps.length - 1) {
+      // far too slow: two steps at once
+      this.setStep(this.step + (mean > AUTO_SCALE.targetMs * 1.5 ? 2 : 1));
       this.smoothFor = 0;
-      this.ceiling = this.scale + AUTO_SCALE.step;
-      this.resize();
-    } else if (mid <= AUTO_SCALE.targetMs * 1.02 && this.scale < 1) {
+    } else if (mid <= AUTO_SCALE.targetMs * 1.02 && this.step > 0) {
       // steady again: try one step up, but wait longer each time that fails
       this.smoothFor = (this.smoothFor ?? 0) + 1;
       if (this.smoothFor >= (this.patience ?? 8)) {
         this.patience = Math.min(120, (this.patience ?? 8) * 2);
         this.smoothFor = 0;
-        this.scale = Math.min(1, this.scale + AUTO_SCALE.step);
-        this.resize();
+        this.setStep(this.step - 1);
       }
+    }
+  }
+  setStep(n) {
+    this.step = Math.min(AUTO_SCALE.steps.length - 1, n);
+    const step = AUTO_SCALE.steps[this.step];
+    const { shadow } = this.sun;
+    if (this.quality.shadows) {
+      // Without shadows the empty map stays in use, so no shader has to be built during a match.
+      shadow.intensity = step.shadows ? 1 : 0;
+      shadow.autoUpdate = step.shadows > 0;
+      const size = Math.round(this.quality.shadows * (step.shadows || 0.67));
+      if (shadow.mapSize.x !== size) {
+        shadow.mapSize.set(size, size);
+        shadow.map?.dispose();
+        shadow.map = null;
+        shadow.needsUpdate = true;
+      }
+    }
+    if (this.scale !== step.scale) {
+      this.scale = step.scale;
+      this.resize();
     }
   }
 
@@ -521,11 +545,11 @@ export class GameRenderer {
       units.kinds.set(id, copy);
       units.makeMesh(copy, 2);
     }
-    const key = new THREE.DirectionalLight(0xffe2bc, 3.4);
+    const key = new THREE.DirectionalLight(0xffe6c8, 3.3);
     key.position.set(-3, 5, 6);
-    const rim = new THREE.DirectionalLight(0x9fb6e0, 1.6);
+    const rim = new THREE.DirectionalLight(0x9fb6e0, 1.8);
     rim.position.set(4, 4, -5);
-    scene.add(key, rim, new THREE.HemisphereLight(0xdde3ee, 0x7a6448, 1.5));
+    scene.add(key, rim, new THREE.HemisphereLight(0xdde3ee, 0x6a5640, 1.5));
     const camera = new THREE.PerspectiveCamera(22, 1, 0.1, 60);
     return (this.studioScene = { scene, units, camera });
   }
@@ -561,7 +585,7 @@ export class GameRenderer {
         for (let x = 0; x < size * 4; x += 4) {
           const a = pixels[from + x + 3];
           const o = y * size * 4 + x;
-          for (let k = 0; k < 3; k++) img.data[o + k] = toSrgb(a ? Math.min(255, (pixels[from + x + k] * 255) / a) : 0);
+          for (let k = 0; k < 3; k++) img.data[o + k] = a ? Math.min(255, (pixels[from + x + k] * 255) / a) : 0;
           img.data[o + 3] = a;
         }
       }
@@ -599,32 +623,29 @@ export class GameRenderer {
     camera.position.set(0, 1.0 + f.d * 0.42, f.d * 1.3);
     camera.lookAt(0, f.d > 9 ? 0.8 : 1.0, 0);
     camera.updateProjectionMatrix();
-    const y = innerHeight - r.bottom;
-    this.gl.setScissorTest(true);
-    this.gl.setScissor(r.left, y, r.width, r.height);
-    this.gl.setViewport(r.left, y, r.width, r.height);
-    const bg = this.gl.autoClear;
-    this.gl.autoClear = false;
-    this.gl.setClearColor(0x2a2118, 1);
-    this.gl.clear(true, true);
-    this.gl.render(scene, camera);
-    this.gl.autoClear = bg;
-    this.gl.setViewport(0, 0, innerWidth, innerHeight);
-    this.gl.setScissorTest(false);
-    // the menu panel lies on top of the game canvas, so the picture is copied into the panel
+    // drawn beside the game canvas and read back, because the menu panel lies on top of that canvas
+    const w = Math.floor(r.width);
+    const h = Math.floor(r.height);
+    let p = this.standPicture;
+    if (p?.w !== w || p?.h !== h) {
+      p?.target.dispose();
+      const target = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace });
+      this.standPicture = p = { w, h, target, pixels: new Uint8Array(w * h * 4), image: new ImageData(w, h) };
+    }
+    const { gl } = this;
+    gl.setClearColor(0x2a2118, 1);
+    gl.setRenderTarget(p.target);
+    gl.clear();
+    gl.render(scene, camera);
+    gl.readRenderTargetPixels(p.target, 0, 0, w, h, p.pixels);
+    gl.setRenderTarget(null);
+    for (let y = 0; y < h; y++) p.image.data.set(p.pixels.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
     let out = s.element.firstElementChild;
     if (!out) s.element.append((out = document.createElement("canvas")));
-    const k = this.gl.getPixelRatio();
-    const w = Math.floor(r.width * k);
-    const h = Math.floor(r.height * k);
     if (out.width !== w || out.height !== h) (out.width = w), (out.height = h);
-    out.getContext("2d").drawImage(this.canvas, Math.round(r.left * k), Math.round(r.top * k), w, h, 0, 0, w, h);
+    out.getContext("2d").putImageData(p.image, 0, 0);
   }
 }
-const toSrgb = (v) => {
-  const x = v / 255;
-  return Math.round(255 * (x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055));
-};
 /** How a portrait is framed for each kind of body. */
 function framing(model) {
   const wide = { ballista: 8.8, catapult: 9.4, wagon: 11, ram: 11.6, caltrops: 8.4, horse: 9.6 }[model.body];
@@ -633,5 +654,5 @@ function framing(model) {
   const bow = /bow$|repeater/.test(model.weapon);
   if (model.weapon === "banner") return { d: 8.4, y: 1.55, turn: 0.5, clip: "idle", t: 0, x: -0.15 };
   if (model.weapon === "scythe" || model.weapon === "shovel") return { d: 6.6, y: 1.05, turn: 0.4, clip: "attack", t: 0.4 };
-  return { d: 5.7, y: 1.28, turn: bow ? 0.9 : 0.5, clip: bow ? "attack" : "idle", t: bow ? 0.9 : 0 };
+  return { d: 5.2, y: 1.3, turn: bow ? 0.9 : 0.5, clip: bow ? "attack" : "idle", t: bow ? 0.9 : 0 };
 }

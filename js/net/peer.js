@@ -34,6 +34,7 @@ export const NET_TEXT = {
   blocked: "Your networks could not connect directly. Try another network, such as a phone hotspot. (The README explains how to add a TURN relay.)",
   broker: "The matchmaking service is not answering. Wait a moment and try again.",
   lost: "The connection was lost.",
+  expired: "You were away for too long, so the match is over.",
   hostLeft: "The host has left, so the match is over.",
 };
 

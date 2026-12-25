@@ -119,7 +119,8 @@ export class HostSession extends Session {
       this.maybeStart();
     } else if (msg.k === "sync" && this.playing) {
       if ((this.syncLimit ??= new RateLimit(0.5, 3)).take(nowS())) this.post({ type: "sync", side: 1 });
-    } else if (msg.k === "bye") this.left();
+    } else if (msg.k === "away") this.link.close(); // the guest reloads the page: wait for them
+    else if (msg.k === "bye") this.left();
   }
   lobby() {
     this.tell({ k: "lobby", host: this.ready[0], guest: this.ready[1] });
@@ -213,12 +214,17 @@ export class HostSession extends Session {
 }
 
 export class GuestSession extends Session {
-  /** connect(): returns a promise of a fresh link to the host. */
-  constructor({ name, connect }) {
+  /**
+   * connect(): returns a promise of a fresh link to the host.
+   * resume: what ticket() gave before the page was reloaded, to come back into a running match.
+   */
+  constructor({ name, connect, resume = null }) {
     super();
     this.name = cleanName(name);
     this.connect = connect;
-    this.token = null;
+    this.token = resume?.token ?? null;
+    this.deck = resume?.deck ?? null;
+    this.resuming = !!resume;
     this.playing = false;
     this.emoteLimit = new RateLimit(0.7, 3);
     this.timer = setInterval(() => this.beat(), NETWORK.heartbeatMs);
@@ -247,6 +253,13 @@ export class GuestSession extends Session {
         this.token = typeof msg.token === "string" ? msg.token.slice(0, 64) : null;
         this.peerName = cleanName(msg.name);
         clearTimeout(this.retry);
+        if (this.resuming) {
+          this.resuming = false;
+          if (msg.playing) {
+            this.playing = true;
+            return this.fire("start", { side: 1, deck: this.deck }); // the full state follows
+          }
+        }
         if (this.lostAt) {
           this.lostAt = 0;
           // The match may have ended while we were away.
@@ -254,7 +267,7 @@ export class GuestSession extends Session {
           this.fire("pause", false, 0);
         }
         return this.fire("joined", this.peerName);
-      case "refuse": return this.end(msg.reason === "version" ? "version" : "full");
+      case "refuse": return this.end(msg.reason === "version" ? "version" : this.resuming ? "expired" : "full");
       case "lobby": return this.fire("lobby", { me: !!msg.guest, other: !!msg.host, present: true });
       case "badDeck": return this.fire("badDeck");
       case "start":
@@ -278,8 +291,20 @@ export class GuestSession extends Session {
   resync() {
     this.tell({ k: "sync" });
   }
+  /** What a reloaded page needs to come back, or null when there is no match to come back to. */
+  ticket() {
+    return this.playing && this.token ? { token: this.token, deck: this.deck } : null;
+  }
+  /** The page is about to go: ask the host to wait instead of saying goodbye. */
+  away() {
+    this.tell({ k: "away" });
+    this.closed = true;
+    clearInterval(this.timer);
+    clearTimeout(this.retry);
+  }
   dropped() {
     this.link = null;
+    if (this.closed) return;
     if (!this.playing || !this.token) return this.end("lost");
     this.lostAt = performance.now();
     this.tryAgain();

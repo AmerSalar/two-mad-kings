@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { FLAG } from "../net/protocol.js";
 import { SIM } from "../config/sim.js";
 import { CARD_LIST } from "../data/cards.js";
-import { STYLE, bakeAnimations } from "./anim.js";
+import { STRIDE as GAIT, STYLE, bakeAnimations } from "./anim.js";
 import { buildModel } from "./models.js";
 import { TILE } from "./layout.js";
 
@@ -126,6 +126,7 @@ export class UnitRenderer {
 
   instanced(source, capacity, buffer) {
     const g = new THREE.InstancedBufferGeometry();
+    g.setIndex(source.index);
     for (const name of ["position", "normal", "uv", "color", "aData", "aStage"]) g.setAttribute(name, source.attributes[name]);
     ["iPlace", "iAnim", "iStage", "iLook"].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4)));
     g.instanceCount = 0;
@@ -163,6 +164,12 @@ export class UnitRenderer {
     if (low === this.lowDetail) return;
     this.lowDetail = low;
     for (const k of this.kinds.values()) k.mesh.geometry = k.sets[low ? 1 : 0];
+  }
+
+  /** Swaps in the simple models while the shadow map is drawn. */
+  forShadows(on) {
+    if (this.lowDetail) return;
+    for (const k of this.kinds.values()) k.mesh.geometry = k.sets[on ? 1 : 0];
   }
 
   // ---- animation choice ----
@@ -234,7 +241,7 @@ export class UnitRenderer {
       } else {
         r.striking = false;
         clip = "move";
-        const stride = kind.model.body === "horse" ? 3.9 : kind.model.body === "wagon" || kind.model.body === "ram" ? 2.0 : kind.model.gait === "run" ? 2.6 : 1.55 * kind.scale;
+        const stride = kind.scale * (GAIT[kind.model.body] ?? GAIT[kind.model.gait] ?? GAIT.walk);
         t = Math.abs(x) / stride + r.seed;
       }
     } else if (u.kind === "economy") {

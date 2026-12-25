@@ -1,7 +1,7 @@
 // Leans a ladder on the first ordinary blocker. Friendly foot troops then climb over it.
 export default {
   type: "ladder",
-  value: () => 45,
+  value: () => 19,
   blocked(sim, unit, target) {
     if (unit.vars.placed || unit.shield <= 0) return false;
     const tags = target.card.tags;
