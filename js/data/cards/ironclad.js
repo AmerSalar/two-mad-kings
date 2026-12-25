@@ -1,0 +1,15 @@
+export default {
+  id: "ironclad",
+  name: "Ironclad",
+  category: "offence",
+  tags: ["foot"],
+  cost: 200,
+  recharge: 5,
+  hp: 1620,
+  speed: 0.35,
+  attack: { damage: 40, every: 1, shot: "melee" },
+  abilities: [],
+  model: { body: "heavy", head: "bascinet", weapon: "sword", cloth: "plate", stages: 3 },
+  sound: { place: "plate", attack: "sword", pitch: 0.9 },
+  text: "Heavy plate armour that visibly breaks as it takes damage.",
+};

@@ -1,0 +1,35 @@
+// The list of cards. Adding a card means adding its file and ONE line here.
+// The name on the left is only a label; the game uses the id inside the file.
+export { default as farmer } from "./cards/farmer.js";
+export { default as archer } from "./cards/archer.js";
+export { default as javelinThrower } from "./cards/javelin-thrower.js";
+export { default as longbowman } from "./cards/longbowman.js";
+export { default as repeatingCrossbowman } from "./cards/repeating-crossbowman.js";
+export { default as tarArcher } from "./cards/tar-archer.js";
+export { default as volleyCaptain } from "./cards/volley-captain.js";
+export { default as slinger } from "./cards/slinger.js";
+export { default as ballistaCrew } from "./cards/ballista-crew.js";
+export { default as catapultCrew } from "./cards/catapult-crew.js";
+export { default as shieldBearer } from "./cards/shield-bearer.js";
+export { default as towerGuard } from "./cards/tower-guard.js";
+export { default as brazierKeeper } from "./cards/brazier-keeper.js";
+export { default as powderTrapper } from "./cards/powder-trapper.js";
+export { default as firePotGrenadier } from "./cards/fire-pot-grenadier.js";
+export { default as halberdier } from "./cards/halberdier.js";
+export { default as caltropEngineer } from "./cards/caltrop-engineer.js";
+export { default as militia } from "./cards/militia.js";
+export { default as runner } from "./cards/runner.js";
+export { default as helmetedSpearman } from "./cards/helmeted-spearman.js";
+export { default as ironclad } from "./cards/ironclad.js";
+export { default as standardBearer } from "./cards/standard-bearer.js";
+export { default as poleVaulter } from "./cards/pole-vaulter.js";
+export { default as berserker } from "./cards/berserker.js";
+export { default as paviseBearer } from "./cards/pavise-bearer.js";
+export { default as armouredKnight } from "./cards/armoured-knight.js";
+export { default as warbandCaptain } from "./cards/warband-captain.js";
+export { default as warWagon } from "./cards/war-wagon.js";
+export { default as sapper } from "./cards/sapper.js";
+export { default as powderSaboteur } from "./cards/powder-saboteur.js";
+export { default as ladderCarrier } from "./cards/ladder-carrier.js";
+export { default as maulChampion } from "./cards/maul-champion.js";
+export { default as batteringRam } from "./cards/battering-ram.js";

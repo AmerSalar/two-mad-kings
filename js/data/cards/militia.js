@@ -1,0 +1,15 @@
+export default {
+  id: "militia",
+  name: "Militia",
+  category: "offence",
+  tags: ["foot"],
+  cost: 75,
+  recharge: 9,
+  hp: 520,
+  speed: 0.4,
+  attack: { damage: 40, every: 1, shot: "melee" },
+  abilities: [],
+  model: { body: "light", head: "cap", weapon: "axe", cloth: "linen" },
+  sound: { place: "shout", attack: "chop", pitch: 1 },
+  text: "A steady basic attacker.",
+};

@@ -1,0 +1,15 @@
+export default {
+  id: "runner",
+  name: "Runner",
+  category: "offence",
+  tags: ["foot"],
+  cost: 75,
+  recharge: 12,
+  hp: 270,
+  speed: 0.9,
+  attack: { damage: 25, every: 0.8, shot: "melee" },
+  abilities: [],
+  model: { body: "light", head: "band", weapon: "dagger", cloth: "linen", gait: "run" },
+  sound: { place: "shout", attack: "stab", pitch: 1.35 },
+  text: "Very fast and very fragile. Punishes empty lanes.",
+};

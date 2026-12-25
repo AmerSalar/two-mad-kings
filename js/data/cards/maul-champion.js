@@ -1,0 +1,15 @@
+export default {
+  id: "maul-champion",
+  name: "Maul Champion",
+  category: "offence",
+  tags: ["foot", "giant"],
+  cost: 500,
+  recharge: 18,
+  hp: 2930,
+  speed: 0.25,
+  attack: { damage: 1200, every: 2.5, shot: "melee", castle: 300 },
+  abilities: [],
+  model: { body: "giant", head: "horned", weapon: "maul", cloth: "plate", stages: 3 },
+  sound: { place: "roar", attack: "smash", pitch: 0.6 },
+  text: "A giant whose maul deals 1,200 to troops and 300 to the castle.",
+};

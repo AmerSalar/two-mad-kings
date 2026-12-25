@@ -1,0 +1,12 @@
+{
+  "name": "two-mad-kings",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Two Mad Kings: a 3D peer-to-peer castle lane war. No build step; this file only marks the code as ES modules and names the test commands.",
+  "scripts": {
+    "test": "node --test",
+    "balance": "node tools/balance/simulate.js",
+    "check": "node tools/balance/check.js"
+  }
+}

@@ -1,0 +1,15 @@
+export default {
+  id: "helmeted-spearman",
+  name: "Helmeted Spearman",
+  category: "offence",
+  tags: ["foot"],
+  cost: 125,
+  recharge: 12,
+  hp: 900,
+  speed: 0.4,
+  attack: { damage: 40, every: 1, shot: "melee" },
+  abilities: [],
+  model: { body: "medium", head: "kettle", weapon: "spear", shield: "round", cloth: "gambeson", stages: 2 },
+  sound: { place: "chain", attack: "stab", pitch: 1 },
+  text: "Twice as tough as Militia. Loses the helmet at half HP.",
+};

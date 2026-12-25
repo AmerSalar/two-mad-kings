@@ -1,0 +1,15 @@
+export default {
+  id: "battering-ram",
+  name: "Battering Ram",
+  category: "offence",
+  tags: ["engine"],
+  cost: 350,
+  recharge: 14,
+  hp: 5080,
+  speed: 0.25,
+  attack: { damage: 20, every: 1, shot: "melee", castle: 250, castleEvery: 2 },
+  abilities: [],
+  model: { body: "ram", head: "cap", weapon: "none", cloth: "leather" },
+  sound: { place: "wood", attack: "ram", pitch: 0.7 },
+  text: "Hits the castle for 250 every 2 seconds, but barely fights. Needs escorts.",
+};
