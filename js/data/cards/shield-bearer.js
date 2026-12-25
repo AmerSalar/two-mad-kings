@@ -5,7 +5,7 @@ export default {
   tags: ["blocker"],
   cost: 75,
   recharge: 28,
-  hp: 1740,
+  hp: 2610,
   abilities: [],
   model: { body: "heavy", head: "nasal", weapon: "none", shield: "kite-large", cloth: "chain", stages: 3 },
   sound: { place: "chain", attack: "metal", pitch: 1 },

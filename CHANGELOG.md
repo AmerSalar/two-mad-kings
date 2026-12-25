@@ -1,5 +1,19 @@
 # Changelog of Two Mad Kings
 
+## 1.2.0 (December 2026)
+
+**Stronger defence** (planned rebalance, asked for by the owner: mass attacks on one lane could not be stopped)
+- Defenders have 50% more HP and deal about 50% more damage: together 2.25 times as strong. This includes caltrops, powder kegs and fire pots
+- Two exceptions, because nothing could beat them at equal wheat: Archer damage is 28 instead of 29, and the Longbowman has +50% HP but only 21 damage (was 19), and costs 165 instead of 200
+- Catapult Crew costs 370 instead of 350
+- Sapper tunnels 6 tiles instead of 8 and costs 180 instead of 200: tunnelling under the stronger defence won too often
+- Ready-made decks: King's Levy has the Catapult Crew instead of the Slinger, Dawn Raiders the Sapper instead of the Berserker, Siege Works the Ballista Crew instead of the Catapult Crew
+- The power budget's constants for defenders' damage were rescaled to the new numbers. No limit, seed or baseline changed
+
+**Known problem**
+- Matches between bots are much longer: half take over 21 minutes (goal 8-15), and 28% of a mixed run are unfinished after 30 minutes (goal under 5%). `check.js` fails on these two points. Less castle HP hardly helps
+- The baseline is still the one of 1.1.0
+
 ## 1.1.0 (December 2026)
 
 **Troops**

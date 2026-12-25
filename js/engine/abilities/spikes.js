@@ -2,7 +2,7 @@
 const EVERY = 0.5;
 export default {
   type: "spikes",
-  value: (p) => p.dps * 1.2 + 24,
+  value: (p) => p.dps * 0.8 + 24,
   spawn(sim, unit) {
     unit.untargetable = true;
   },

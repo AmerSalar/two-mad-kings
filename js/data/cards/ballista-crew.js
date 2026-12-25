@@ -5,8 +5,8 @@ export default {
   tags: ["ranger", "bolt", "engine"],
   cost: 275,
   recharge: 29,
-  hp: 350,
-  attack: { damage: 38, every: 3.2, range: 12, shot: "straight", ammo: "greatbolt" },
+  hp: 525,
+  attack: { damage: 57, every: 3.2, range: 12, shot: "straight", ammo: "greatbolt" },
   abilities: [
     { type: "pierce" },
   ],

@@ -2,6 +2,19 @@
 
 Short version: computer players played thousands of matches against each other, and every card wins about as often as it loses. No group of human players has tested the balance yet.
 
+## Version 1.2.0: stronger defence
+
+The tables below are from version 1.1.0. In 1.2.0 defenders have 50% more HP and about 50% more damage, because an attack with many troops on one lane could not be stopped. A defence of 900 wheat against 16 combinations of standard attacks and defences:
+
+| Attack | Held in 1.1.0 | Held in 1.2.0 |
+| --- | --- | --- |
+| 900 wheat | 11 of 16 | 16 of 16 |
+| 1,350 wheat | 0 of 16 | 9 of 16 |
+| 1,800 wheat | 0 of 16 | 3 of 16 |
+| 2,700 wheat | 0 of 16 | 0 of 16 |
+
+The price: half of the bot matches take over 21 minutes, and 28% of a mixed run (700 matches) are unfinished after 30 minutes. **Two goals below are not met now.** Dawn Raiders is the weakest ready-made deck (42.5% ± 6.3), Siege Works the strongest (56.3% ± 6.3; 480 matches, seed 6).
+
 ## The goals and the results
 
 | Goal | Result | Matches |

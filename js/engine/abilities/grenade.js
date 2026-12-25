@@ -1,7 +1,7 @@
 // A short fuse, then a square blast. The thrower cannot be stopped and is used up.
 export default {
   type: "grenade",
-  value: (p) => p.damage * 0.178 * (p.lanes * 2 + 1) * 0.36,
+  value: (p) => p.damage * 0.1187 * (p.lanes * 2 + 1) * 0.36,
   spawn(sim, unit) {
     unit.untargetable = true;
     unit.invulnerable = true;

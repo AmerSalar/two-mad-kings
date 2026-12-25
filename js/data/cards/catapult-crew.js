@@ -3,10 +3,10 @@ export default {
   name: "Catapult Crew",
   category: "defence",
   tags: ["ranger", "stone", "engine"],
-  cost: 350,
+  cost: 370,
   recharge: 36,
-  hp: 350,
-  attack: { damage: 76, every: 2.6, range: 11, shot: "lob", ammo: "boulder" },
+  hp: 525,
+  attack: { damage: 114, every: 2.6, range: 11, shot: "lob", ammo: "boulder" },
   abilities: [
     { type: "splash", radius: 1, fraction: 0.5 },
   ],

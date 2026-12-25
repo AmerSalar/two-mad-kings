@@ -5,7 +5,7 @@ export default {
   tags: ["support"],
   cost: 215,
   recharge: 17,
-  hp: 300,
+  hp: 450,
   abilities: [
     { type: "ignite", multiplier: 2, ammo: ["arrow", "bolt", "greatbolt"] },
   ],

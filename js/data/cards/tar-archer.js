@@ -5,8 +5,8 @@ export default {
   tags: ["ranger", "arrow", "tar"],
   cost: 175,
   recharge: 17,
-  hp: 300,
-  attack: { damage: 19, every: 1.35, range: 10, shot: "straight", ammo: "arrow" },
+  hp: 450,
+  attack: { damage: 29, every: 1.35, range: 10, shot: "straight", ammo: "arrow" },
   abilities: [
     { type: "slow", factor: 0.4, duration: 3 },
   ],

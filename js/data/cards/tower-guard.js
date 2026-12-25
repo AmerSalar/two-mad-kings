@@ -5,7 +5,7 @@ export default {
   tags: ["blocker", "tall"],
   cost: 150,
   recharge: 35,
-  hp: 3270,
+  hp: 4905,
   abilities: [],
   model: { body: "giant", head: "greathelm", weapon: "spear", shield: "tower", cloth: "surcoat", stages: 3 },
   sound: { place: "plate", attack: "metal", pitch: 0.7 },
