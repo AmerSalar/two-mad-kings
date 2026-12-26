@@ -1,7 +1,7 @@
 // Where things are in the 3D world. Every player sees their own castle on the left: for Red the
 // whole field is turned by 180 degrees (never mirrored), which is the same as turning the camera.
 import { MAP } from "../config/map.js";
-import { STANDARD } from "../config/matchRules.js";
+import { STANDARD, tuning } from "../config/matchRules.js";
 
 export const TILE = 2; // world units (metres) per tile along a lane
 export const LANE = 2.2; // world units between lanes
@@ -10,10 +10,11 @@ export const FARM_SHIFT = 0.45; // farms sit a little behind the wall
 
 export const VISIBLE_TILES = 17.4;
 export class Layout {
-  constructor(side = 0, { lanes, farmCols } = STANDARD) {
+  constructor(side = 0, rules = STANDARD) {
     this.side = side;
-    this.lanes = lanes;
-    this.farmCols = farmCols;
+    this.lanes = rules.lanes;
+    this.farmCols = rules.farmCols;
+    this.offenceFrom = tuning(rules).offenceFrom; // the first tile for attackers
   }
   x(x) {
     const v = this.side === 0 ? x : MAP.laneTiles - x;

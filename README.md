@@ -34,7 +34,7 @@ All keys can be changed in Settings.
 1. Both open the same address.
 2. One chooses **Host a match**, then **Open a room**, and sends the code to the other.
 3. The other chooses **Join a match** and enters the code.
-4. Both choose a deck and press **Ready**. The host is Blue, the guest is Red.
+4. The host chooses the rules and a deck for both players. Then both press **Ready**. The host is Blue, the guest is Red.
 
 If the connection drops, or the guest reloads the page, the match pauses and the guest has 60 seconds to come back. This happens by itself. The host must keep the page open.
 
@@ -46,15 +46,20 @@ If the connection drops, or the guest reloads the page, the match pauses and the
 
 The host sets the match rules in the room, and the guest sees them before pressing Ready. Practice has the same choices.
 
+- **Deck:** one of 14, and both players play it, so nobody has better cards. **Decks** in the menu shows them all. In practice the bot plays the same deck as you
 - **Lanes:** 4, 6 or 8
 - **Wheat columns:** 1, 2 or 3
-- **Game modes**, as many at once as you like:
+- **Game mode**, one at a time, or none:
   - **2x Wheat:** farmers harvest twice as much
   - **1 HP castles:** the first hit on a castle wins
   - **Faster offence:** attackers walk and strike 1.5 times as fast
-  - **No cooldown:** cards need no time to recharge
+  - **No cooldown:** cards need no time to recharge. The Fire-Pot Grenadier, Powder Trapper, Ballista Crew, Volley Captain, Catapult Crew and Repeating Crossbowman are banned
+  - **Offence only:** no defenders. Attackers may start on all 16 tiles in front of your castle, and must guard it too. The Powder Saboteur is banned
+  - **Offence only, no cooldown:** the same, and troops need no time to recharge. Both players also get the Fire-Pot Grenadier, whatever the deck: a backup for a lane that is nearly lost. It costs its normal price, goes on the 12 tiles nearest to your castle, and recharges for 120 seconds
 
-The standard rules are 8 lanes, 2 wheat columns and no modes. The cards are balanced for those.
+The deck stays as it is: banned cards are dimmed when choosing it, and missing from the card bar during the match.
+
+The standard rules are 8 lanes, 2 wheat columns and no game mode. The cards are balanced for those.
 
 ## When joining does not work
 

@@ -15,28 +15,31 @@ export const REASONS = Object.freeze({
   taken: "That tile is taken",
   wheat: "Not enough wheat",
   recharge: "Recharging",
+  banned: "This game mode does not allow that card",
   empty: "Nothing to remove there",
   rate: "Too many commands",
 });
 
-export function zoneOf(tile, farmCols = STANDARD.farmCols) {
+/** offenceFrom: the first offence tile. Some game modes open all 16 tiles to attackers. */
+export function zoneOf(tile, farmCols = STANDARD.farmCols, offenceFrom = MAP.defenceTiles) {
   if (!Number.isInteger(tile) || tile < WALL_TILE - farmCols || tile > MAX_TILE) return null;
   if (tile < WALL_TILE) return "farm";
   if (tile === WALL_TILE) return "wall";
-  return tile < MAP.defenceTiles ? "defence" : "offence";
+  return tile < offenceFrom ? "defence" : "offence";
 }
 
 export const isRanger = (card) => card.category === "defence" && card.tags.includes("ranger");
 export const isBlocker = (card) => card.tags.includes("blocker");
 
 /** Returns null when the card may go in that zone, or a REASONS key. Ignores occupancy. */
-export function zoneError(card, tile, farmCols = STANDARD.farmCols) {
-  const zone = zoneOf(tile, farmCols);
+export function zoneError(card, tile, farmCols = STANDARD.farmCols, offenceFrom = MAP.defenceTiles) {
+  const zone = zoneOf(tile, farmCols, offenceFrom);
   if (!zone) return "tile";
   if (card.category === "economy") return zone === "farm" ? null : "farm";
   if (card.category === "offence") return zone === "offence" ? null : "offence";
   if (zone === "wall") return isRanger(card) ? null : "wall";
-  return zone === "defence" ? null : "defence";
+  // the 12 defence tiles stay the same, also when attackers may use them
+  return tile >= 0 && tile < MAP.defenceTiles ? null : "defence";
 }
 
 /** Global x (0..32, Blue's castle at 0) of the centre of an owner-relative tile. */
@@ -62,29 +65,15 @@ export function deckProblems(deck, cards) {
   return problems;
 }
 
-/** Removes unknown and repeated cards, and always includes the Farmer. */
-export function repairDeck(deck, cards) {
-  const room = { ...DECK };
-  const out = [];
-  const farmer = Object.values(cards).find((c) => c.category === "economy");
-  for (const id of [farmer.id, ...(Array.isArray(deck) ? deck : [])]) {
-    const card = typeof id === "string" && Object.hasOwn(cards, id) ? cards[id] : null;
-    if (!card || out.includes(id) || room[card.category] <= 0) continue;
-    room[card.category]--;
-    out.push(id);
-  }
-  return out;
-}
-
 /**
  * The tiles to show on the map. LOCKED: the grid is invisible unless a card is being placed, and
  * then only the tiles where that card may go are shown. `taken(lane, tile)` hides occupied ones.
  */
-export function shownTiles(card, taken = () => false, { lanes, farmCols } = STANDARD) {
+export function shownTiles(card, taken = () => false, { lanes, farmCols, offenceFrom } = STANDARD) {
   const out = [];
   if (!card) return out;
   for (let lane = 0; lane < lanes; lane++) {
-    for (let tile = WALL_TILE - farmCols; tile < MAP.sideTiles; tile++) if (!zoneError(card, tile, farmCols) && !taken(lane, tile)) out.push([lane, tile]);
+    for (let tile = WALL_TILE - farmCols; tile < MAP.sideTiles; tile++) if (!zoneError(card, tile, farmCols, offenceFrom) && !taken(lane, tile)) out.push([lane, tile]);
   }
   return out;
 }

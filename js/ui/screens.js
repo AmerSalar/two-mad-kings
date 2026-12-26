@@ -1,16 +1,16 @@
 // Every screen outside the match itself.
 import { TAGLINE, TITLE, GAME_VERSION } from "../config/title.js";
-import { DECK } from "../config/economy.js";
 import { MAP } from "../config/map.js";
-import { FARM_CHOICES, LANE_CHOICES, MODES, STANDARD, cleanRules, describeRules } from "../config/matchRules.js";
+import { FARM_CHOICES, LANE_CHOICES, MODES, STANDARD, cleanRules, describeRules, isBanned, tuning } from "../config/matchRules.js";
 import { NETWORK } from "../config/network.js";
-import { CARDS, CARD_LIST, CARD_VERSION } from "../data/cards.js";
+import { CARDS, CARD_LIST } from "../data/cards.js";
+import { READY_DECKS, deckOf } from "../data/decks.js";
 import { cleanCode } from "../net/protocol.js";
 import { NET_TEXT } from "../net/peer.js";
 import { LEVELS } from "../ai/bot.js";
 import { clock, h } from "./dom.js";
 import { ICON, logo } from "./icons.js";
-import { DEFAULT_KEYS, MAX_DECKS, keyName } from "./store.js";
+import { DEFAULT_KEYS, keyName } from "./store.js";
 
 const btn = (text, onclick, cls = "") => h("button", { type: "button", class: `btn ${cls}`, onclick }, text);
 const back = (app) => btn("Back", () => app.menu(), "quiet");
@@ -24,28 +24,34 @@ export function menu(app) {
       item("Host a match", "Get a code for a friend", () => app.host(), "main"),
       item("Join a match", "Enter a friend's code", () => app.join(), "main"),
       item("Practice", app.store.settings.taught ? "Fight a bot" : "Learn against a bot", () => app.show(practice(app))),
-      item("Deck builder", `${app.store.current().name} is ready`, () => app.show(deckBuilder(app))),
+      item("Decks", `${READY_DECKS.length} decks to fight with`, () => app.show(decks(app))),
       item("Card library", `All ${CARD_LIST.length} cards`, () => app.show(library(app))),
       item("How to play", "The rules in two minutes", () => app.show(howTo(app))),
       item("Settings", "Sound, graphics, keys", () => app.show(settings(app)))),
     h("footer", {}, `Version ${GAME_VERSION}`));
 }
 
-/** The row of deck choices used before every match. */
-export function deckPicker(app, onchange) {
-  const list = h("div", { class: "deck-list", role: "radiogroup", "aria-label": "Choose a deck" });
-  const draw = () => {
-    list.replaceChildren(...app.store.all().map((d, i) => {
-      const bad = app.store.problems(d).length > 0;
-      return h("button", {
-        type: "button", role: "radio", "aria-checked": String(i === app.store.chosen), class: `deck-pick ${i === app.store.chosen ? "on" : ""} ${bad ? "bad" : ""}`,
-        onclick: () => { app.store.choose(i); app.sound.ui("click"); draw(); onchange?.(); },
-      }, h("b", {}, d.name), h("span", { class: "faces" }, d.cards.filter((c) => CARDS[c].category !== "economy").slice(0, 12).map((c) => h("img", { src: app.portraits[c], alt: "", title: CARDS[c].name, class: CARDS[c].category }))),
-      h("small", {}, bad ? "Not finished: open the deck builder" : d.text ?? "Your own deck"));
+const faces = (app, deck, tune = tuning(STANDARD)) => h("span", { class: "faces" }, deck.cards.filter((c) => CARDS[c].category !== "economy").map((c) => {
+  const out = isBanned(CARDS[c], tune);
+  return h("img", { src: app.portraits[c], alt: "", title: out ? `${CARDS[c].name}: banned in this mode` : CARDS[c].name, class: `${CARDS[c].category} ${out ? "banned" : ""}` });
+}));
+/** The deck for both players. With choose(id) all decks are shown to pick from, without it only the chosen one. */
+function deckPicker(app, rules, choose = null) {
+  const list = h("div", { class: "deck-list", ...(choose && { role: "radiogroup", "aria-label": "Choose a deck" }) });
+  list.redraw = () => {
+    const tune = tuning(rules());
+    const now = deckOf(rules());
+    const focus = list.contains(document.activeElement) ? document.activeElement.dataset.focus : null; // for the keyboard
+    list.replaceChildren(...(choose ? READY_DECKS : [now]).map((d) => {
+      const on = d === now;
+      const out = d.cards.filter((c) => isBanned(CARDS[c], tune)).length;
+      const body = [h("b", {}, d.name), faces(app, d, tune), h("small", {}, d.text), out > 0 && h("small", { class: "banned-note" }, `${out} of its cards ${out === 1 ? "is" : "are"} banned in this mode`)];
+      if (!choose) return h("div", { class: "deck-pick on" }, body);
+      return h("button", { type: "button", role: "radio", "aria-checked": String(on), "data-focus": d.id, class: `deck-pick ${on ? "on" : ""}`, onclick: () => !on && choose(d.id) }, body);
     }));
+    if (focus) list.querySelector(`[data-focus="${focus}"]`)?.focus();
   };
-  draw();
-  list.redraw = draw;
+  list.redraw();
   return list;
 }
 const nameField = (app) => h("label", { class: "field" }, "Your name", h("input", {
@@ -53,7 +59,7 @@ const nameField = (app) => h("label", { class: "field" }, "Your name", h("input"
   oninput: (e) => { app.store.settings.name = e.target.value.slice(0, 18); app.store.saveSettings(); },
 }));
 
-/** The match rules: lanes, wheat columns and game modes. The choice is remembered for next time. */
+/** The match rules: lanes, wheat columns and one game mode. The choice is remembered for next time. */
 function rulesPicker(app, onchange) {
   const store = app.store;
   const el = h("div", { class: "rules" });
@@ -70,17 +76,18 @@ function rulesPicker(app, onchange) {
       choices.map((n) => h("button", { type: "button", role: "radio", "aria-checked": String(n === now), class: n === now ? "on" : "", "data-focus": `${key}${n}`, onclick: () => n !== now && set({ [key]: n }) }, n))));
   };
   const draw = () => {
-    const { modes } = store.settings.rules;
+    const now = store.settings.rules.mode;
     const focus = el.contains(document.activeElement) ? document.activeElement.dataset.focus : null; // for the keyboard
     el.replaceChildren(
       h("div", { class: "rule-sizes" }, row("Lanes", "lanes", LANE_CHOICES), row("Wheat columns", "farmCols", FARM_CHOICES),
-        btn("Standard rules", () => set(STANDARD), "small quiet")),
-      h("div", { class: "modes" }, Object.entries(MODES).map(([id, m]) => h("label", { class: "check", title: m.text },
-        h("input", { type: "checkbox", checked: modes.includes(id), "data-focus": id, onchange: (e) => set({ modes: e.target.checked ? [...modes, id] : modes.filter((x) => x !== id) }) }),
+        btn("Standard rules", () => set({ ...STANDARD, deck: store.settings.rules.deck }), "small quiet")),
+      h("div", { class: "modes", role: "radiogroup", "aria-label": "Game mode" }, [[null, { name: "No game mode", text: "The normal game" }], ...Object.entries(MODES)].map(([id, m]) => h("label", { class: "check" },
+        h("input", { type: "radio", name: "game-mode", checked: id === now, "data-focus": `mode-${id}`, onchange: () => set({ mode: id }) }),
         h("span", {}, m.name, h("small", {}, m.text))))));
     if (focus) el.querySelector(`[data-focus="${focus}"]`)?.focus();
   };
   draw();
+  el.set = set;
   return el;
 }
 
@@ -91,10 +98,9 @@ export function practice(app) {
   const draw = () => levels.replaceChildren(...Object.entries(LEVELS).map(([id, l]) => h("button", { type: "button", role: "radio", "aria-checked": String(id === level), class: id === level ? "on" : "", onclick: () => ((level = id), draw()) }, l.name)));
   draw();
   const go = btn("Start the battle", () => app.practice(level, lesson.checked), "main");
-  const check = () => (go.disabled = app.store.problems(app.store.current()).length > 0);
-  const decks = deckPicker(app, check);
-  check();
-  return panel("Practice", "wide", h("p", { class: "lead" }, "The bot pays the same costs and follows the same rules as you."), levels, h("label", { class: "check" }, lesson, "Guide me through my first match"), h("h3", {}, "Match rules"), rulesPicker(app), h("h3", {}, "Your deck"), decks, h("div", { class: "actions" }, back(app), go));
+  const rules = rulesPicker(app, () => decks.redraw());
+  const decks = deckPicker(app, () => app.store.settings.rules, (deck) => rules.set({ deck }));
+  return panel("Practice", "wide", h("p", { class: "lead" }, "The bot pays the same costs plays the same deck and follows the same rules as you."), levels, h("label", { class: "check" }, lesson, "Guide me through my first match"), h("h3", {}, "Match rules"), rules, h("h3", {}, "Deck for both sides"), decks, h("div", { class: "actions" }, back(app), go));
 }
 
 /** Host and Join share this waiting room. room: { code, session, isHost } */
@@ -104,23 +110,21 @@ export function lobby(app, room) {
   const status = h("p", { class: "status", role: "status" }, isHost ? "Waiting for your friend to join..." : "Connected.");
   const readyBtn = btn("Ready", () => {
     ready = !ready;
-    session.setReady(ready, app.store.current().cards);
+    session.setReady(ready);
     draw();
   }, "main");
-  const decks = deckPicker(app, () => {
-    if (ready) (ready = false), session.setReady(false, app.store.current().cards);
-    draw();
-  });
   const mark = (who, on, side) => h("div", { class: `seat ${side}` }, h("b", {}, who), h("small", {}, on));
   const seats = h("div", { class: "seats" });
-  // the host chooses the rules, the guest sees them
-  const rules = isHost ? rulesPicker(app, (r) => session.setRules(r)) : h("p", { class: "rules-seen", role: "status" });
+  // the host chooses the rules and the deck, the guest sees them
+  const rules = isHost ? rulesPicker(app, (r) => (session.setRules(r), decks.redraw())) : h("p", { class: "rules-seen", role: "status" });
+  const decks = deckPicker(app, () => session.rules ?? STANDARD, isHost ? (deck) => rules.set({ deck }) : null);
+  let seen = null;
   let state = { me: false, other: false, present: !isHost };
   const draw = () => {
     readyBtn.textContent = ready ? "Not ready" : "Ready";
-    readyBtn.disabled = !state.present || app.store.problems(app.store.current()).length > 0;
-    const me = mark(app.store.settings.name || "You", ready ? "Ready" : "Choosing a deck", isHost ? "blue" : "red");
-    const them = mark(session.peerName || (isHost ? "Empty seat" : "Host"), !state.present ? "Not here yet" : state.other ? "Ready" : "Choosing a deck", isHost ? "red" : "blue");
+    readyBtn.disabled = !state.present;
+    const me = mark(app.store.settings.name || "You", ready ? "Ready" : "Not ready yet", isHost ? "blue" : "red");
+    const them = mark(session.peerName || (isHost ? "Empty seat" : "Host"), !state.present ? "Not here yet" : state.other ? "Ready" : "Not ready yet", isHost ? "red" : "blue");
     seats.replaceChildren(isHost ? me : them, h("span", {}, "against"), isHost ? them : me);
   };
   const el = panel(isHost ? "Your room" : "Joined room", "wide",
@@ -129,17 +133,18 @@ export function lobby(app, room) {
       setTimeout(() => (e.target.textContent = "Copy"), 1500);
     }, "small")),
     isHost && h("p", { class: "lead" }, "Send this code to your friend. Your computer runs the match, so keep this page open."),
-    seats, status, h("h3", {}, isHost ? "Match rules" : "Match rules, chosen by the host"), rules, h("h3", {}, "Your deck"), decks, h("div", { class: "actions" }, btn("Leave", () => app.leave(), "quiet"), readyBtn));
+    seats, status, h("h3", {}, isHost ? "Match rules" : "Match rules, chosen by the host"), rules, h("h3", {}, isHost ? "Deck for both players" : "Deck for both players, chosen by the host"), decks, h("div", { class: "actions" }, btn("Leave", () => app.leave(), "quiet"), readyBtn));
   el.update = (s) => {
     state = { ...state, ...s };
     if (s.me !== undefined) ready = s.me;
     if (!isHost && s.rules) {
-      const text = describeRules(s.rules);
-      if (rules.textContent && rules.textContent !== text) app.notice("The host changed the match rules.");
-      if (rules.textContent !== text) rules.replaceChildren(text);
+      const now = JSON.stringify(s.rules);
+      if (seen && seen !== now) app.notice(JSON.parse(seen).deck !== s.rules.deck ? `The host chose another deck: ${deckOf(s.rules).name}` : "The host changed the match rules.");
+      if (seen !== now) rules.replaceChildren(describeRules(s.rules)), decks.redraw();
+      seen = now;
     }
     if (!state.present) ready = false;
-    status.textContent = !state.present ? "Waiting for your friend to join..." : state.other && !ready ? "Your opponent is ready." : ready && !state.other ? "Waiting for your opponent to be ready..." : "Choose a deck, then press Ready.";
+    status.textContent = !state.present ? "Waiting for your friend to join..." : state.other && !ready ? "Your opponent is ready." : ready && !state.other ? "Waiting for your opponent to be ready..." : isHost ? "Choose the rules and the deck, then press Ready." : "Look at the rules and the deck, then press Ready.";
     draw();
   };
   el.update({});
@@ -195,9 +200,9 @@ function detail(app) {
   };
   return el;
 }
-const cardTile = (app, card, { on = false, onclick, onshow, tag = "" }) =>
-  h("button", { type: "button", class: `tile-card ${card.category} ${on ? "on" : ""}`, "aria-pressed": String(on), onclick, onpointerenter: onshow, onfocus: onshow },
-    h("img", { src: app.portraits[card.id], alt: "" }), h("b", {}, card.name), h("span", { class: "cost" }, card.cost), tag && h("i", {}, tag));
+const cardTile = (app, card, { onclick, onshow }) =>
+  h("button", { type: "button", class: `tile-card ${card.category}`, onclick, onpointerenter: onshow, onfocus: onshow },
+    h("img", { src: app.portraits[card.id], alt: "" }), h("b", {}, card.name), h("span", { class: "cost" }, card.cost));
 
 export function library(app) {
   const side = detail(app);
@@ -206,78 +211,14 @@ export function library(app) {
   return panel("Card library", "full", h("div", { class: "split" }, h("div", { class: "scroll" }, section("Economy", "economy"), section("Defence", "defence"), section("Offence", "offence")), side), h("div", { class: "actions" }, back(app)));
 }
 
-export function deckBuilder(app) {
-  const store = app.store;
+export function decks(app) {
   const side = detail(app);
-  let tab = "defence";
-  let sort = "cost";
-  let find = "";
-  const el = panel("Deck builder", "full builder");
-  const pickRow = h("div", { class: "deck-tabs" });
-  const count = h("div", { class: "count", role: "status" });
-  const grid = h("div", { class: "card-grid" });
-  const curve = h("div", { class: "curve", role: "img", "aria-label": "Cost curve" });
-  const mine = h("div", { class: "my-cards" });
-  const tabs = h("div", { class: "segments" });
-  const name = h("input", { type: "text", maxlength: "24", "aria-label": "Deck name", oninput: (e) => { const d = store.current(); if (d.own) { d.name = e.target.value || "My deck"; store.saveDecks(); drawDecks(); } } });
-  const editable = () => {
-    // ready-made decks stay as they are: changing one starts a copy
-    const d = store.current();
-    if (d.own) return d;
-    const copy = store.addDeck(`My ${d.name}`, d.cards);
-    if (!copy) return void app.notice(`You can save ${MAX_DECKS} decks. Delete one first.`);
-    store.choose(store.all().indexOf(copy));
-    app.notice(`Saved as a new deck: ${copy.name}`);
-    return copy;
-  };
-  const toggle = (id) => {
-    const has = store.current().cards.includes(id);
-    const cat = CARDS[id].category;
-    if (!has && store.current().cards.filter((c) => CARDS[c].category === cat).length >= DECK[cat]) return app.notice(`You already have ${DECK[cat]} ${cat} cards. Remove one first.`), app.sound.ui("deny");
-    const d = editable();
-    if (!d) return;
-    d.cards = has ? d.cards.filter((c) => c !== id) : [...d.cards, id];
-    store.saveDecks();
-    app.sound.ui("click");
-    draw();
-  };
-  const drawDecks = () => {
-    pickRow.replaceChildren(...store.all().map((d, i) => h("button", { type: "button", class: `${i === store.chosen ? "on" : ""} ${store.problems(d).length ? "bad" : ""}`, onclick: () => (store.choose(i), draw()) }, d.name)),
-      store.decks.length < MAX_DECKS && h("button", { type: "button", class: "new", onclick: () => { const d = store.addDeck("New deck", []); store.choose(store.all().indexOf(d)); draw(); } }, "+ New deck"));
-  };
-  const draw = () => {
-    const d = store.current();
-    drawDecks();
-    const own = (cat) => d.cards.filter((c) => CARDS[c].category === cat);
-    name.value = d.name;
-    name.disabled = !d.own;
-    del.hidden = !d.own;
-    const n = { defence: own("defence").length, offence: own("offence").length };
-    const fine = store.problems(d).length === 0;
-    count.className = `count ${fine ? "fine" : "bad"}`;
-    count.replaceChildren(h("span", {}, `${n.defence}/${DECK.defence} defence`), h("span", {}, `${n.offence}/${DECK.offence} offence`), h("b", {}, fine ? "Ready for battle" : "Not finished yet"));
-    tabs.replaceChildren(...["defence", "offence"].map((t) => h("button", { type: "button", class: t === tab ? "on" : "", onclick: () => ((tab = t), draw()) }, `${t === "defence" ? "Defence" : "Offence"} (${n[t]}/${DECK[t]})`)));
-    const order = { cost: (a, b) => a.cost - b.cost || a.name.localeCompare(b.name), name: (a, b) => a.name.localeCompare(b.name), recharge: (a, b) => a.recharge - b.recharge || a.cost - b.cost }[sort];
-    const shown = CARD_LIST.filter((c) => c.category === tab && (!find || `${c.name} ${c.text} ${c.tags.join(" ")}`.toLowerCase().includes(find))).sort(order);
-    grid.replaceChildren(...(shown.length ? shown.map((c) => cardTile(app, c, { on: d.cards.includes(c.id), tag: d.cards.includes(c.id) ? "In deck" : "", onclick: () => toggle(c.id), onshow: () => side.show(c.id) })) : [h("p", {}, "No card matches your search.")]));
-    const slot = (cat) => Array.from({ length: DECK[cat] }, (_, i) => {
-      const id = own(cat)[i];
-      return id ? h("button", { type: "button", class: `mini ${cat}`, title: `Remove ${CARDS[id].name}`, "aria-label": `Remove ${CARDS[id].name}`, onclick: () => cat !== "economy" && toggle(id), onpointerenter: () => side.show(id) }, h("img", { src: app.portraits[id], alt: "" }), h("span", { class: "cost" }, CARDS[id].cost)) : h("span", { class: `mini empty ${cat}` });
-    });
-    mine.replaceChildren(...slot("economy"), h("i"), ...slot("defence"), h("i"), ...slot("offence"));
-    const steps = [75, 100, 150, 200, 250, 300, 350, Infinity];
-    const bins = steps.map((max, i) => d.cards.filter((c) => CARDS[c].category !== "economy" && CARDS[c].cost <= max && CARDS[c].cost > (steps[i - 1] ?? 0)).length);
-    const top = Math.max(3, ...bins);
-    curve.replaceChildren(...bins.map((v, i) => h("div", {}, h("b", {}, v || ""), h("i", { style: `height:${(v / top) * 40}px` }), h("small", {}, steps[i] === Infinity ? "350+" : steps[i]))));
-  };
-  const del = btn("Delete deck", () => { store.removeDeck(store.current()); draw(); }, "small quiet");
-  const tools = h("div", { class: "tools" }, tabs,
-    h("input", { type: "search", placeholder: "Search cards", "aria-label": "Search cards", oninput: (e) => ((find = e.target.value.trim().toLowerCase()), draw()) }),
-    h("select", { "aria-label": "Sort cards", onchange: (e) => ((sort = e.target.value), draw()) }, h("option", { value: "cost" }, "By cost"), h("option", { value: "name" }, "By name"), h("option", { value: "recharge" }, "By recharge")));
-  el.append(pickRow, h("div", { class: "split" }, h("div", { class: "scroll" }, h("div", { class: "deck-head" }, name, del, count), mine, tools, grid), h("div", { class: "side" }, side, h("div", { class: "curve-box" }, h("small", {}, "Cost curve"), curve))), h("div", { class: "actions" }, back(app)));
-  draw();
-  setTimeout(() => side.isConnected && side.show(store.current().cards[1] ?? CARD_LIST[1].id));
-  return el;
+  const show = (id) => () => side.show(id);
+  setTimeout(() => side.isConnected && side.show(READY_DECKS[0].cards[1]));
+  return panel("Decks", "full", h("p", { class: "lead" }, "The host chooses one deck, and both players play it."),
+    h("div", { class: "split" }, h("div", { class: "scroll" }, READY_DECKS.map((d) => h("article", { class: "deck" }, h("h3", {}, d.name), h("p", {}, d.text),
+      h("div", { class: "my-cards" }, d.cards.map((id) => h("button", { type: "button", class: `mini ${CARDS[id].category}`, title: CARDS[id].name, "aria-label": CARDS[id].name, onclick: show(id), onpointerenter: show(id), onfocus: show(id) },
+        h("img", { src: app.portraits[id], alt: "" }), h("span", { class: "cost" }, CARDS[id].cost))))))), side), h("div", { class: "actions" }, back(app)));
 }
 
 export function howTo(app) {
@@ -293,7 +234,7 @@ export function howTo(app) {
     step("Man the wall", "Any ranger can stand on the castle wall, one per lane. Nobody can kill them there, but they reach less of the lane.", pic("longbowman")),
     step("Attack", `Attackers go on your ${MAP.offenceTiles} front tiles and march at once. They fight whatever they meet, then hit the castle wall until they die or it falls.`, pic("militia", "ironclad")),
     step("Counter your enemy", "Lobbed stones go over shields. Caltrops wreck War Wagons. Tower Guards cannot be vaulted or climbed. The card library explains every card.", pic("slinger", "caltrop-engineer", "tower-guard")),
-    step("Change the rules", `The host can choose ${LANE_CHOICES.join(", ")} lanes and ${FARM_CHOICES.join(", ")} wheat columns, and switch on game modes: ${Object.values(MODES).map((m) => m.name).join(", ")}. The cards are balanced for the standard rules.`, pic("standard-bearer")),
+    step("Change the rules", `The host can choose ${LANE_CHOICES.join(", ")} lanes, ${FARM_CHOICES.join(", ")} wheat columns, one game mode, and the deck. Both players play the same deck. Game modes: ${Object.values(MODES).map((m) => m.name).join(", ")}. The cards are balanced for the standard rules.`, pic("standard-bearer")),
     h("article", { class: "keys" }, h("div", {}, h("h3", {}, "Controls"), h("dl", { class: "facts" }, [
       ["Pick a card", `Click it, or press ${keyName(k.slots[0])} to ${keyName(k.slots[11])}, and ${keyName(k.farmer)} for the Farmer`], ["Place it", "Click a lit tile, or drag the card there"], ["Place again", "Hold Shift while you click"], ["Cancel", "Right-click or Esc"],
       ["Shovel", `${keyName(k.shovel)}: removes one of your defenders, with no refund`], ["Look around", `${keyName(k.left)} and ${keyName(k.right)}, arrow keys, screen edges, drag, or the small map`], ["Zoom", "Mouse wheel"], ["Last alert", keyName(k.alert)], ["Your castle", keyName(k.home)],
@@ -359,5 +300,5 @@ export function ending(app, { view, names, online, reason }) {
 export function loading() {
   return h("div", { class: "loading" }, h("h1", { "aria-label": TITLE }, logo()), h("p", {}, "Raising the walls..."));
 }
-export { CARD_VERSION, ICON };
+export { ICON };
 export const netText = (code) => NET_TEXT[code] ?? NET_TEXT.lost;

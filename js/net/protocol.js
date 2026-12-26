@@ -32,10 +32,6 @@ export function cleanCommand(c) {
   return { seq: c.seq, type: "place", card: c.card, lane: c.lane, tile: c.tile };
 }
 
-export function cleanDeck(deck) {
-  return Array.isArray(deck) && deck.length === 13 && deck.every((id) => isText(id, 40)) ? deck.slice() : null;
-}
-
 export function cleanName(name) {
   const text = typeof name === "string" ? name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim() : "";
   return text.slice(0, 18) || "A Mad King";

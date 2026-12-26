@@ -42,13 +42,16 @@ These come from the owner. **Ask the owner before you change, remove or "improve
 
 **Winning, decks, look, network**
 - The goal is to bring the enemy castle to 0 HP.
-- Decks are built outside the match: exactly 1 Farmer, 6 defence and 6 offence cards. No match without a valid deck.
+- There is no deck building. The game has ready-made decks of exactly 1 Farmer, 6 defence and 6 offence cards. The host chooses one, and both players play that same deck, so the match is fair (changed by the owner, December 2026).
 - Realistic, low-resolution polygon style, with the camera of a classic medieval strategy game. Blue against Red.
 - The card interface works like a classic garden-defence game: easy to select, quick to place.
 - The host's computer is the server.
 
 **1a. Match rules** (asked for by the owner, December 2026)
-- Before a match the host chooses the lanes (4, 6, 8), the farm columns (1, 2, 3) and any mix of game modes: 2x Wheat, 1 HP castles, Faster offence, No cooldown. The guest sees them, and any change means both press Ready again. Practice has the same choices.
+- Before a match the host chooses the lanes (4, 6, 8), the farm columns (1, 2, 3) and at most one game mode: 2x Wheat, 1 HP castles, Faster offence, No cooldown, Offence only, or Offence only with no cooldown. The guest sees them, and any change means both press Ready again. Practice has the same choices, and the bot plays the player's deck.
+- No cooldown bans the cards that kill at once and the strongest defenders.
+- Offence only: only the Farmer and attackers. They may be placed on all 16 tiles in front of the own castle, because they must defend it too.
+- Offence only with no cooldown also gives both players the Fire-Pot Grenadier, with a recharge of its own, as a backup for a lost lane. The deck itself stays 1 + 6 + 6.
 - The rest of this section describes the standard rules. A mode may change only the numbers in its own entry. The balance tools measure the standard rules only.
 
 Two defaults that also need the owner's word: there is no time limit and no sudden death, and every card costs more than the Farmer.
@@ -60,7 +63,7 @@ Two defaults that also need the owner's word: there is no time limit and no sudd
 | `js/config/` | title, map, match rules, economy, castle, network, quality | only other `config` files |
 | `js/engine/` | the rules. Pure: no DOM, no Three.js, no network, no clock, no `Math.random` | `config` |
 | `js/engine/abilities/` | small reusable abilities | nothing from the game |
-| `js/data/` | cards, registry, ready-made decks | `engine` |
+| `js/data/` | cards, registry, decks | `config`, `engine` |
 | `js/ai/` | the bot | `config`, `engine` |
 | `js/net/` | host, guest, protocol, checks on peer data | `config`, `engine`, `data`, `ai` |
 | `js/render/` | 3D picture, models, animation, effects | `config`, `data`, `engine/rules.js`, `net/protocol.js` |
@@ -71,13 +74,13 @@ Two defaults that also need the owner's word: there is no time limit and no sudd
 
 How a match runs: `MatchServer` (`net/server.js`) lives in a Web Worker and owns the only `Match` (`engine/match.js`), at 20 ticks per second. It sends each player messages and position snapshots. `ClientView` (`net/view.js`) turns those into what one player may see. Host, guest and practice all use the same `ClientView`, and the renderer and the interface read nothing else.
 
-**Match rules.** `js/config/matchRules.js` holds the choices, `cleanRules` (for storage and peer data) and `tuning` (the numbers of the chosen modes). The rules travel as `{ lanes, farmCols, modes }` from `HostSession` to the `Match`, the `Bot`, and every `ClientView` (`view.rules`, `view.tune`). `MAP.lanes` and `MAP.farmCols` are only the standard, and the largest number of lanes: in a match read `match.lanes`, `view.rules` or `layout.lanes`. The renderer builds one battlefield per size and keeps the standard one and the last other one. A new mode is one entry in `MODES`, if it changes a number that `tuning` already knows.
+**Match rules.** `js/config/matchRules.js` holds the choices, `cleanRules` (for storage and peer data) and `tuning` (the numbers of the chosen mode) and `isBanned`. The rules travel as `{ lanes, farmCols, mode, deck }` from `HostSession` to the `Match`, the `Bot`, and every `ClientView` (`view.rules`, `view.tune`). `MAP.lanes` and `MAP.farmCols` are only the standard, and the largest number of lanes: in a match read `match.lanes`, `view.rules` or `layout.lanes`. The renderer builds one battlefield per size and keeps the standard one and the last other one. A new mode is one entry in `MODES`, if it changes a number that `tuning` already knows. `bans` picks cards by category, tag, ability or recharge, never by name, so a new card can be banned by its own numbers: check this when you add one. `extras` gives a card to both players with its own recharge: read `rechargeOf` and `withExtras`, not `card.recharge` and the deck. `deck` is the id of a deck, and `deckOf(rules)` in `js/data/decks.js` finds it.
 
 The engine is exactly symmetric for both sides, and gives the same result for the same seed. Positions are rounded to 1/4096 tile and deaths are handled at the end of a step. Keep it that way: `tests/rules.test.js` checks it.
 
 ## 3. Add a new card
 
-A card is **one file and one line**. The deck builder, library, bots, tests and simulator pick it up from there. Example: a defender called "Pikeman".
+A card is **one file and one line**. The library, bots, tests and simulator pick it up from there. Example: a defender called "Pikeman".
 
 **Step 1.** Create `js/data/cards/pikeman.js`. The file name is the id.
 
@@ -108,7 +111,7 @@ export { default as pikeman } from "./cards/pikeman.js";
 
 **Step 4.** Run the gate: `node tools/balance/check.js --card pikeman` (a first impression: add `--quick`). Tune **the new card** until it passes.
 
-**Step 5.** Look at it: open the Card Library, and put it in a deck and use it in Practice. Check portrait, idle, attack and death, as Blue and as Red.
+**Step 5.** Look at it: open the Card Library, put it in a deck in `js/data/decks.js` (every card must be in one: a test checks this), and use it in Practice. Check portrait, idle, attack and death, as Blue and as Red.
 
 **Step 6.** Add a line to `CHANGELOG.md` and raise `GAME_VERSION` in `js/config/title.js`. The owner decides about a new baseline (section 4).
 
@@ -124,7 +127,7 @@ Fields:
 
 **Lane tests** (`node tools/balance/lanes.js`): single lanes at equal wheat, useful counters, and two guard rails: two unattended Archers do not hold forever, and one cheap troop needs minutes for a castle.
 
-**Simulator** (`node tools/balance/simulate.js`): whole matches between bots. `--patch file.json` tries numbers without editing cards.
+**Simulator** (`node tools/balance/simulate.js`): whole matches between bots. `--patch file.json` tries numbers without editing cards, `--mode <id>` plays a game mode.
 
 **Balance gate** (`node tools/balance/check.js --card <id>`): compares with `tools/balance/baseline.json`. It fails when the new card is outside 45-55%, or moves an existing card's win rate by more than 3 points. Without `--card` it is a short check of the whole game, which GitHub also runs on every change.
 
@@ -154,11 +157,11 @@ When it fails:
 - One draw call per card type: never a mesh per unit. No new objects in code that runs every frame. Particles, shots and sounds come from pools.
 - One light with shadows. Before the game falls under 60 fps it goes down the steps in `js/config/quality.js`.
 - Commands: `{ v, seq, type, card, lane, tile }`. The server checks state, deck, wheat, recharge, tile, owner and rate. The guest's browser only asks, it never decides.
-- A guest who reloads the page comes back with a ticket kept in `sessionStorage` (room code, token, deck).
-- **Never** send a player the opponent's wheat, deck or recharge times. A test checks this.
+- A guest who reloads the page comes back with a ticket kept in `sessionStorage` (room code, token).
+- **Never** send a player the opponent's wheat or recharge times. A test checks this.
 - Snapshots: about 10 per second, unreliable channel, at most 90 units per packet. Events that matter go over the reliable channel.
-- Changed the messages? Raise `NETWORK.protocol`. Changed cards? `CARD_VERSION` changes by itself, and players with different versions get a clear message.
-- New cards go at the **end** of the registry. Saved decks with cards that no longer exist are repaired when loaded.
+- Changed the messages? Raise `NETWORK.protocol`. Changed cards? `DATA_VERSION` changes by itself, and players with different versions get a clear message.
+- New cards go at the **end** of the registry, new decks at the end of `READY_DECKS`: the gate measures the first four against each other. Then run `node tools/balance/decks.js`: with the same deck on both sides, matches must still end. A deck must keep at least 3 defenders and a ranger with No cooldown.
 
 ## 7. Never
 

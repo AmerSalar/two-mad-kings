@@ -23,14 +23,14 @@ export function patchCards(patch = {}) {
 if (!isMainThread && workerData?.pool === "tmk") {
   const cards = patchCards(workerData.patch);
   parentPort.on("message", ({ from, jobs }) => {
-    parentPort.postMessage({ from, results: jobs.map((j) => playMatch({ ...j, cards, castleHp: workerData.patch.$castle })) });
+    parentPort.postMessage({ from, results: jobs.map((j) => playMatch({ ...j, cards, castleHp: workerData.patch.$castle, mode: workerData.mode })) });
   });
 }
 
 /** Leaves a third of the cores free so the computer stays usable. */
 export const CORES = Math.max(1, Math.floor((os.availableParallelism?.() ?? os.cpus().length) * 0.7));
 
-export function runMatches(jobs, { patch = {}, cores = CORES, onProgress } = {}) {
+export function runMatches(jobs, { patch = {}, cores = CORES, mode = null, onProgress } = {}) {
   const results = new Array(jobs.length);
   const chunk = Math.max(1, Math.min(8, Math.floor(jobs.length / cores / 4)));
   let next = 0;
@@ -38,7 +38,7 @@ export function runMatches(jobs, { patch = {}, cores = CORES, onProgress } = {})
   return new Promise((resolve, reject) => {
     if (!jobs.length) return resolve(results);
     const workers = Array.from({ length: Math.min(cores, jobs.length) }, () => {
-      const w = new Worker(fileURLToPath(import.meta.url), { workerData: { pool: "tmk", patch } });
+      const w = new Worker(fileURLToPath(import.meta.url), { workerData: { pool: "tmk", patch, mode } });
       const feed = () => {
         if (next >= jobs.length) return void w.terminate();
         w.postMessage({ from: next, jobs: jobs.slice(next, next + chunk) });

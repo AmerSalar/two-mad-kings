@@ -3,9 +3,8 @@
 import { NETWORK } from "../config/network.js";
 import { cleanRules } from "../config/matchRules.js";
 import { SIM } from "../config/sim.js";
-import { CARDS, CARD_VERSION } from "../data/cards.js";
-import { deckProblems } from "../engine/rules.js";
-import { EMOTES, RateLimit, cleanDeck, cleanName, parse } from "./protocol.js";
+import { DATA_VERSION, deckOf } from "../data/decks.js";
+import { EMOTES, RateLimit, cleanName, parse } from "./protocol.js";
 
 const token = () => {
   const b = new Uint8Array(12);
@@ -66,7 +65,6 @@ export class HostSession extends Session {
     this.rulesNo = 1; // goes up with every change, so nobody is ready for rules they have not seen
     this.token = null;
     this.ready = [false, false];
-    this.decks = [null, null];
     this.playing = false;
     this.emoteLimit = new RateLimit(0.7, 3);
     this.timer = setInterval(() => this.beat(), NETWORK.heartbeatMs);
@@ -88,7 +86,7 @@ export class HostSession extends Session {
       this.tell({ k: "refuse", reason }, link);
       setTimeout(() => link.close(), 500);
     };
-    if (msg.v !== NETWORK.protocol || msg.cards !== CARD_VERSION) return refuse("version");
+    if (msg.v !== NETWORK.protocol || msg.cards !== DATA_VERSION) return refuse("version");
     const back = this.token !== null && msg.token === this.token;
     if (this.token !== null && !back) return refuse("full");
     const old = this.link;
@@ -115,9 +113,6 @@ export class HostSession extends Session {
       if (this.playing) this.post({ type: "cmd", side: 1, cmd: msg.c });
     } else if (msg.k === "ready" && !this.playing) {
       if (msg.on && msg.rulesNo !== this.rulesNo) return this.lobby(); // ready for older rules: ask again
-      const deck = cleanDeck(msg.deck);
-      if (msg.on && (!deck || deckProblems(deck, CARDS).length)) return this.tell({ k: "badDeck" });
-      this.decks[1] = msg.on ? deck : null;
       this.ready[1] = !!msg.on;
       this.lobby();
       this.maybeStart();
@@ -138,11 +133,9 @@ export class HostSession extends Session {
     this.ready = [false, false];
     this.lobby();
   }
-  setReady(on, deck) {
+  setReady(on) {
     if (this.playing) return;
-    if (on && deckProblems(deck, CARDS).length) return;
     this.ready[0] = on;
-    this.decks[0] = on ? deck.slice() : null;
     this.lobby();
     this.maybeStart();
   }
@@ -151,12 +144,13 @@ export class HostSession extends Session {
     this.playing = true;
     this.ready = [false, false];
     this.tell({ k: "start", rules: this.rules });
-    this.fire("start", { side: 0, deck: this.decks[0], rules: this.rules });
+    const deck = deckOf(this.rules).cards;
+    this.fire("start", { side: 0, deck, rules: this.rules });
     this.worker?.terminate();
     this.worker = this.makeWorker();
     this.worker.onmessage = ({ data }) => this.deliver(data);
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    this.post({ type: "start", options: { seed, decks: this.decks, rules: this.rules } });
+    this.post({ type: "start", options: { seed, decks: [deck, deck], rules: this.rules } });
   }
   deliver({ side, msg, snap, error }) {
     if (error) return this.fire("error", error);
@@ -235,7 +229,6 @@ export class GuestSession extends Session {
     this.name = cleanName(name);
     this.connect = connect;
     this.token = resume?.token ?? null;
-    this.deck = resume?.deck ?? null;
     this.resuming = !!resume;
     this.playing = false;
     this.emoteLimit = new RateLimit(0.7, 3);
@@ -255,7 +248,7 @@ export class GuestSession extends Session {
       if (link === this.link && this.playing) this.fire("snapshot", buffer);
     };
     link.onClose = () => link === this.link && this.dropped();
-    this.tell({ k: "hello", v: NETWORK.protocol, cards: CARD_VERSION, name: this.name, token: this.token });
+    this.tell({ k: "hello", v: NETWORK.protocol, cards: DATA_VERSION, name: this.name, token: this.token });
   }
   receive(msg) {
     this.lastHeard = performance.now();
@@ -269,7 +262,7 @@ export class GuestSession extends Session {
           this.resuming = false;
           if (msg.playing) {
             this.playing = true;
-            return this.fire("start", { side: 1, deck: this.deck, rules: cleanRules(msg.rules) }); // the full state follows
+            return this.begin(msg); // the full state follows
           }
         }
         if (this.lostAt) {
@@ -282,11 +275,11 @@ export class GuestSession extends Session {
       case "refuse": return this.end(msg.reason === "version" ? "version" : this.resuming ? "expired" : "full");
       case "lobby":
         this.rulesNo = msg.rulesNo;
-        return this.fire("lobby", { me: !!msg.guest, other: !!msg.host, present: true, rules: cleanRules(msg.rules) });
-      case "badDeck": return this.fire("badDeck");
+        this.rules = cleanRules(msg.rules);
+        return this.fire("lobby", { me: !!msg.guest, other: !!msg.host, present: true, rules: this.rules });
       case "start":
         this.playing = true;
-        return this.fire("start", { side: 1, deck: this.deck, rules: cleanRules(msg.rules) });
+        return this.begin(msg);
       case "pause": return this.fire("pause", !!msg.on, 0);
       case "ev": case "sync":
         this.fire("message", msg);
@@ -295,9 +288,12 @@ export class GuestSession extends Session {
       case "bye": return this.end("hostLeft");
     }
   }
-  setReady(on, deck) {
-    this.deck = deck.slice();
-    this.tell({ k: "ready", on, deck: this.deck, rulesNo: this.rulesNo });
+  begin(msg) {
+    this.rules = cleanRules(msg.rules);
+    this.fire("start", { side: 1, deck: deckOf(this.rules).cards, rules: this.rules });
+  }
+  setReady(on) {
+    this.tell({ k: "ready", on, rulesNo: this.rulesNo });
   }
   command(c) {
     this.tell({ k: "cmd", c });
@@ -307,7 +303,7 @@ export class GuestSession extends Session {
   }
   /** What a reloaded page needs to come back, or null when there is no match to come back to. */
   ticket() {
-    return this.playing && this.token ? { token: this.token, deck: this.deck } : null;
+    return this.playing && this.token ? { token: this.token } : null;
   }
   /** The page is about to go: ask the host to wait instead of saying goodbye. */
   away() {
@@ -351,11 +347,12 @@ export class GuestSession extends Session {
   }
 }
 
-/** Practice against a bot: the same worker and messages, without a network. */
+/** Practice against a bot with the same deck: the same worker and messages, without a network. */
 export class PracticeSession extends Session {
-  constructor({ makeWorker, deck, botDeck, level, style, rules = null }) {
+  constructor({ makeWorker, level, style, rules = null }) {
     super();
     this.rules = cleanRules(rules);
+    const deck = deckOf(this.rules).cards;
     this.start = () => {
       this.worker?.terminate();
       this.worker = makeWorker();
@@ -367,7 +364,7 @@ export class PracticeSession extends Session {
       };
       this.fire("start", { side: 0, deck, rules: this.rules });
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      this.post({ type: "start", options: { seed, decks: [deck, botDeck], rules: this.rules, bot: { side: 1, level, style } } });
+      this.post({ type: "start", options: { seed, decks: [deck, deck], rules: this.rules, bot: { side: 1, level, style } } });
     };
   }
   post(m) {

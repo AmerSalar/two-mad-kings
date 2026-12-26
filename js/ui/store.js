@@ -1,11 +1,7 @@
-// Settings and saved decks, kept in this browser. Works (without saving) if storage is blocked.
+// Settings, kept in this browser. Works (without saving) if storage is blocked.
 import { cleanRules } from "../config/matchRules.js";
-import { CARDS } from "../data/cards.js";
-import { READY_DECKS } from "../data/decks.js";
-import { deckProblems, repairDeck } from "../engine/rules.js";
 
 const KEY = "two-mad-kings";
-export const MAX_DECKS = 8;
 
 export const DEFAULT_KEYS = Object.freeze({
   slots: ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal"],
@@ -32,13 +28,13 @@ export const ticket = {
       sessionStorage.setItem(`${KEY}:match`, JSON.stringify({ ...value, at: Date.now() }));
     } catch { /* storage is blocked: a reload then ends the match */ }
   },
-  /** Returns { code, token, deck } once, if it is fresh and well formed. */
+  /** Returns { code, token } once, if it is fresh and well formed. */
   take(maxAgeMs) {
     try {
       const t = JSON.parse(sessionStorage.getItem(`${KEY}:match`));
       sessionStorage.removeItem(`${KEY}:match`);
       const age = Date.now() - t?.at;
-      return age >= 0 && age < maxAgeMs && typeof t.code === "string" && typeof t.token === "string" && Array.isArray(t.deck) ? t : null;
+      return age >= 0 && age < maxAgeMs && typeof t.code === "string" && typeof t.token === "string" ? t : null;
     } catch {
       return null;
     }
@@ -64,47 +60,9 @@ export class Store {
     if (s.reducedMotion === undefined) this.settings.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.settings.keys = cleanKeys(s.keys);
     this.settings.rules = cleanRules(s.rules); // the match rules chosen last
-    // Decks saved with an older version may hold cards that no longer exist: keep what is left.
-    const decks = load("decks");
-    this.decks = (Array.isArray(decks) ? decks : [])
-      .filter((d) => d && typeof d === "object")
-      .slice(0, MAX_DECKS)
-      .map((d, i) => ({ id: `own-${i}-${Date.now().toString(36)}`, name: String(d.name ?? "My deck").slice(0, 24), cards: repairDeck(d.cards, CARDS), own: true }));
-    this.chosen = Math.max(0, Math.min(this.all().length - 1, Number(load("chosen")) || 0));
   }
   saveSettings() {
     save("settings", this.settings);
-  }
-  saveDecks() {
-    save("decks", this.decks.map(({ name, cards }) => ({ name, cards })));
-    save("chosen", this.chosen);
-  }
-  all() {
-    return [...READY_DECKS, ...this.decks];
-  }
-  current() {
-    return this.all()[this.chosen] ?? READY_DECKS[0];
-  }
-  choose(i) {
-    this.chosen = i;
-    this.saveDecks();
-  }
-  problems(deck) {
-    return deckProblems(deck.cards, CARDS);
-  }
-  addDeck(name, cards) {
-    if (this.decks.length >= MAX_DECKS) return null;
-    const deck = { id: `own-${Date.now().toString(36)}`, name: name.slice(0, 24), cards: repairDeck(cards, CARDS), own: true };
-    this.decks.push(deck);
-    this.saveDecks();
-    return deck;
-  }
-  removeDeck(deck) {
-    const i = this.decks.indexOf(deck);
-    if (i < 0) return;
-    this.decks.splice(i, 1);
-    this.chosen = 0;
-    this.saveDecks();
   }
 }
 export const keyName = (code) =>

@@ -8,7 +8,7 @@ import { MAP } from "../js/config/map.js";
 import { CASTLE } from "../js/config/castle.js";
 import { TITLE } from "../js/config/title.js";
 import { Match } from "../js/engine/match.js";
-import { deckProblems, repairDeck, zoneError, zoneOf } from "../js/engine/rules.js";
+import { deckProblems, zoneError, zoneOf } from "../js/engine/rules.js";
 import { CARDS, CARD_LIST, KINGS, READY_DECKS, put, rich, run } from "./helpers.js";
 
 const root = new URL("../", import.meta.url);
@@ -188,7 +188,9 @@ test("LOCKED a castle at 0 HP loses; both on one tick is a draw", () => {
 
 test("LOCKED decks: 1 Farmer, 6 defence, 6 offence, no duplicates", () => {
   for (const d of READY_DECKS) assert.deepEqual(deckProblems(d.cards, CARDS), [], d.name);
-  assert.equal(READY_DECKS.length, 4);
+  assert.equal(new Set(READY_DECKS.map((d) => d.id)).size, READY_DECKS.length);
+  assert.equal(new Set(READY_DECKS.map((d) => d.cards.slice().sort().join())).size, READY_DECKS.length, "all different");
+  assert.deepEqual(CARD_LIST.filter((c) => !READY_DECKS.some((d) => d.cards.includes(c.id))).map((c) => c.id), [], "every card is in a deck");
   const bad = [
     KINGS.slice(0, 12), [...KINGS, "runner"], KINGS.map((c) => (c === "militia" ? "ironclad" : c)),
     KINGS.map((c) => (c === "farmer" ? "runner" : c)), KINGS.map((c) => (c === "archer" ? "__proto__" : c)), null, "x", [],
@@ -197,7 +199,6 @@ test("LOCKED decks: 1 Farmer, 6 defence, 6 offence, no duplicates", () => {
     assert.ok(deckProblems(d, CARDS).length > 0);
     assert.throws(() => new Match({ decks: [KINGS, d], cards: CARDS }));
   }
-  assert.deepEqual(repairDeck(["gone", "archer", "archer", 7, "militia"], CARDS), ["farmer", "archer", "militia"]);
 });
 
 test("cards outside the deck, unaffordable cards and recharging cards are refused", () => {

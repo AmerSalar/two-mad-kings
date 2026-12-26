@@ -2,6 +2,7 @@
 import { MAP, WALL_TILE } from "../config/map.js";
 import { NETWORK } from "../config/network.js";
 import { CARDS } from "../data/cards.js";
+import { isBanned, rechargeOf, withExtras } from "../config/matchRules.js";
 import { REASONS, zoneError } from "../engine/rules.js";
 import { EMOTES, FLAG } from "../net/protocol.js";
 import { TILE } from "../render/layout.js";
@@ -53,15 +54,19 @@ export class Hud {
   }
 
   build() {
-    const { side, deck } = this.view;
     const s = this.app.store.settings;
+    const { side, tune } = this.view;
+    const deck = withExtras(this.view.deck, tune);
+    // an extra card takes the key of the first banned one
+    const spare = ["defence", "offence"].flatMap((cat) => this.view.deck.filter((c) => CARDS[c].category === cat)).findIndex((c) => isBanned(CARDS[c], tune));
     this.slots = [];
     const groups = { economy: h("div", { class: "group economy" }), defence: h("div", { class: "group defence" }), offence: h("div", { class: "group offence" }) };
     let n = 0;
     for (const cat of ["economy", "defence", "offence"]) {
       for (const id of deck.filter((c) => CARDS[c].category === cat)) {
         const card = CARDS[id];
-        const key = cat === "economy" ? s.keys.farmer : s.keys.slots[n++];
+        const key = cat === "economy" ? s.keys.farmer : this.view.deck.includes(id) ? s.keys.slots[n++] : s.keys.slots[spare];
+        if (isBanned(card, tune)) continue; // not in this game mode; the other cards keep their keys
         const sweep = h("i", { class: "sweep" });
         const timer = h("b", { class: "timer" });
         const cost = h("span", { class: "cost" }, card.cost);
@@ -75,11 +80,12 @@ export class Hud {
         this.slots.push(slot);
       }
     }
-    this.shovelBtn = h("button", { class: "card shovel", type: "button", "aria-label": "Shovel", onpointerdown: (e) => (e.preventDefault(), this.setMode(this.mode?.mode === "shovel" ? null : { mode: "shovel" })) },
+    this.guards = this.slots.some((x) => x.card.category === "defence" && !x.card.tags.includes("instant")); // defenders that stay
+    this.shovelBtn = h("button", { class: "card shovel", type: "button", hidden: !this.guards, "aria-label": "Shovel", onpointerdown: (e) => (e.preventDefault(), this.setMode(this.mode?.mode === "shovel" ? null : { mode: "shovel" })) },
       ICON.shovel(), h("kbd", {}, keyName(s.keys.shovel)));
     this.wheat = h("strong", {}, "0");
     this.rate = h("small", {}, "+0.0 /s");
-    this.bar = h("div", { class: "cardbar" }, h("div", { class: "wheat" }, ICON.wheat(), h("div", {}, this.wheat, this.rate)), groups.economy, groups.defence, groups.offence, this.shovelBtn);
+    this.bar = h("div", { class: "cardbar" }, h("div", { class: "wheat" }, ICON.wheat(), h("div", {}, this.wheat, this.rate)), groups.economy, groups.defence.childElementCount > 0 && groups.defence, groups.offence, this.shovelBtn);
 
     this.hp = [0, 1].map((i) => {
       const fill = h("i");
@@ -173,13 +179,13 @@ export class Hud {
   cardError(card) {
     if (this.view.winner !== null) return "over";
     if (this.paused) return "paused";
-    if (this.view.rechargeLeft(card.id) > 0.02 || (this.view.tune.recharge > 0 && this.pending.some((p) => p.card === card.id))) return "recharge";
+    if (this.view.rechargeLeft(card.id) > 0.02 || (rechargeOf(card, this.view.tune) > 0 && this.pending.some((p) => p.card === card.id))) return "recharge";
     if (this.view.wheat - this.spent() < card.cost) return "wheat";
     return null;
   }
   tileError(card, spot) {
     if (!spot || spot.side !== this.view.side) return "tile";
-    return zoneError(card, spot.tile, this.view.rules.farmCols) ?? (card.category !== "offence" && this.taken(spot.lane, spot.tile) ? "taken" : null);
+    return zoneError(card, spot.tile, this.view.rules.farmCols, this.view.tune.offenceFrom) ?? (card.category !== "offence" && this.taken(spot.lane, spot.tile) ? "taken" : null);
   }
   taken(lane, tile) {
     return this.occupied.has(lane * 64 + tile);
@@ -274,7 +280,7 @@ export class Hud {
       const k = this.app.store.settings.keys;
       const slot = this.slots.find((s) => s.key === e.code);
       if (slot) this.select(slot);
-      else if (e.code === k.shovel) this.setMode(this.mode?.mode === "shovel" ? null : { mode: "shovel" });
+      else if (e.code === k.shovel) this.guards && this.setMode(this.mode?.mode === "shovel" ? null : { mode: "shovel" });
       else if (e.code === k.alert) this.jump(this.lastAlert?.x);
       else if (e.code === k.home) this.app.renderer.home();
       else this.held.add(e.code);
@@ -347,7 +353,7 @@ export class Hud {
     const money = v.wheat - this.spent();
     for (const s of this.slots) {
       const left = v.rechargeLeft(s.id);
-      const k = left > 0 ? Math.min(1, left / (s.card.recharge * v.tune.recharge)) : 0;
+      const k = left > 0 ? Math.min(1, left / rechargeOf(s.card, v.tune)) : 0;
       const poor = money < s.card.cost;
       if (s.k !== k) {
         s.k = k;
@@ -474,8 +480,9 @@ export class Hud {
   // ---- tooltips ----
   cardTip(slot) {
     const c = slot.card;
+    const wait = rechargeOf(c, this.view.tune);
     const box = slot.el.getBoundingClientRect();
-    this.tip.replaceChildren(h("b", {}, c.name), h("em", { class: c.category }, GROUP_NAME[c.category]), h("p", {}, c.text), h("small", {}, `${c.cost} wheat, ${c.recharge} s recharge`));
+    this.tip.replaceChildren(h("b", {}, c.name), h("em", { class: c.category }, GROUP_NAME[c.category]), h("p", {}, c.text), h("small", {}, `${c.cost} wheat, ${wait ? `${wait} s` : "no"} recharge`));
     this.tip.hidden = false;
     this.tip.style.left = `${Math.max(8, Math.min(innerWidth - 268, box.left + box.width / 2 - 130))}px`;
     this.tip.style.top = `${box.bottom + 10}px`;
@@ -513,13 +520,20 @@ export class Hud {
     const mine = [...v.units.values()].filter((u) => u.side === v.side);
     const n = (f) => mine.filter(f).length;
     const k = this.app.store.settings.keys;
+    const enemy = `Scroll to see the enemy castle: use ${keyName(k.left)} and ${keyName(k.right)}, drag the ground, or click the small map.`;
+    const farewell = () => (this.lesson.done ??= v.time) && v.time - this.lesson.done > 14;
     const steps = [
       ["Your farmers feed the war. Pick the Farmer card, then click a field behind your castle.", () => n((u) => u.kind === "economy") >= 1],
       ["Each farmer brings in wheat by itself. Plant at least 4 farmers as the wheat comes in.", () => n((u) => u.kind === "economy") >= 4],
-      ["Now defend. Put a ranger, such as the Archer, on one of the lit tiles in front of your castle.", () => n((u) => u.card.tags.includes("ranger")) >= 1],
+      ...(this.guards ? [["Now defend. Put a ranger, such as the Archer, on one of the lit tiles in front of your castle.", () => n((u) => u.card.tags.includes("ranger")) >= 1],
       ["Time to attack! Pick a red-edged card and place it on your 4 front tiles, near the stream.", () => n((u) => u.kind === "offence") >= 1],
-      [`Scroll to see the enemy castle: use ${keyName(k.left)} and ${keyName(k.right)}, drag the ground, or click the small map.`, () => this.app.renderer.x > 8],
-      [`Rangers can also stand on the castle wall, where nobody can hurt them. Guard all ${v.rules.lanes} lanes, then break the enemy castle. Good luck!`, () => (this.lesson.done ??= v.time) && v.time - this.lesson.done > 14],
+      [enemy, () => this.app.renderer.x > 8],
+      [`Rangers can also stand on the castle wall, where nobody can hurt them. Guard all ${v.rules.lanes} lanes, then break the enemy castle. Good luck!`, farewell],
+      ] : [
+        ["Time to fight! Pick a red-edged card and place it on any lit tile in front of your castle.", () => n((u) => u.kind === "offence") >= 1],
+        [enemy, () => this.app.renderer.x > 8],
+        ["There are no defenders in this mode. When enemies come, place troops in front of them, close to your castle if you must. Good luck!", farewell],
+      ]),
     ];
     const step = steps[this.lesson.step];
     if (!step) return;

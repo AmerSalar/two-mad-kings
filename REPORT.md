@@ -2,7 +2,7 @@
 
 ## What is there
 
-A complete game for two players in the browser: 33 cards, online matches with a room code, practice against bots, a deck builder, a card library, and all models, sounds and music made by code. No build step and no server of our own.
+A complete game for two players in the browser: 33 cards, online matches with a room code, practice against bots, 14 decks, a card library, and all models, sounds and music made by code. No build step and no server of our own.
 
 ## What was tested
 

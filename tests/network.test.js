@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { NETWORK } from "../js/config/network.js";
 import { CASTLE } from "../js/config/castle.js";
 import { cleanRules } from "../js/config/matchRules.js";
-import { CARD_VERSION } from "../js/data/cards.js";
+import { DATA_VERSION, deckOf } from "../js/data/decks.js";
 import { MatchServer } from "../js/net/server.js";
 import { ClientView } from "../js/net/view.js";
 import { GuestSession, HostSession } from "../js/net/session.js";
@@ -176,7 +176,7 @@ function room() {
   };
   const guest = new GuestSession({ name: "Bob", connect });
   for (const [n, s] of [["host", host], ["guest", guest]]) {
-    for (const e of ["joined", "lobby", "start", "pause", "left", "ended", "message", "badDeck", "emote"]) s.on(e, (...a) => log[n].push([e, ...a]));
+    for (const e of ["joined", "lobby", "start", "pause", "left", "ended", "message", "emote"]) s.on(e, (...a) => log[n].push([e, ...a]));
   }
   return { host, guest, log, links, connect, workers, has: (n, e) => log[n].some((x) => x[0] === e) };
 }
@@ -188,12 +188,14 @@ test("host and guest: join, ready, play, reconnect, finish, rematch", async () =
     await until(() => guest.peerName);
     assert.equal(host.peerName, "Bob");
     assert.equal(guest.peerName, "Ann");
-    guest.setReady(true, KINGS.slice(0, 5));
-    await until(() => has("guest", "badDeck"));
-    assert.ok(has("guest", "badDeck") && !host.ready[1], "an invalid deck cannot be readied");
-    guest.setReady(true, READY_DECKS[1].cards);
-    host.setReady(true, KINGS);
+    host.setRules({ deck: "royal-guard" });
+    await until(() => guest.rulesNo === 2);
+    guest.setReady(true);
+    host.setReady(true);
     await until(() => host.playing && guest.playing);
+    const royal = READY_DECKS.find((d) => d.id === "royal-guard").cards;
+    for (const n of ["host", "guest"]) assert.deepEqual(log[n].find((x) => x[0] === "start")[1].deck, royal);
+    assert.deepEqual(workers[0].server.match.players.map((p) => [...p.deck]), [royal, royal], "both play the host's deck");
     assert.equal(log.guest.find((x) => x[0] === "start")[1].side, 1);
     guest.command(place(1, "farmer", 0, -2));
     host.command(place(1, "farmer", 0, -2));
@@ -210,8 +212,8 @@ test("host and guest: join, ready, play, reconnect, finish, rematch", async () =
     srv.match.hitCastle(1, 1e6);
     srv.step();
     await until(() => !host.playing && !guest.playing);
-    guest.setReady(true, KINGS);
-    host.setReady(true, KINGS);
+    guest.setReady(true);
+    host.setReady(true);
     await until(() => host.playing && workers.length === 2);
     host.close();
     await until(() => has("guest", "ended"));
@@ -229,8 +231,8 @@ test("a guest who reloads the page comes back into the match", async () => {
     await guest.join();
     await until(() => host.peerName === "Bob");
     assert.equal(guest.ticket(), null, "no ticket outside a match");
-    guest.setReady(true, KINGS);
-    host.setReady(true, KINGS);
+    guest.setReady(true);
+    host.setReady(true);
     await until(() => guest.playing);
     const srv = workers[0].server;
     guest.command(place(7, "farmer", 0, -2));
@@ -244,7 +246,7 @@ test("a guest who reloads the page comes back into the match", async () => {
     for (const e of ["start", "message", "ended"]) again.on(e, (x) => got.push([e, x]));
     await again.join();
     await until(() => got.some((x) => x[1]?.k === "sync"));
-    assert.deepEqual(got[0], ["start", { side: 1, deck: KINGS, rules: cleanRules(null) }]);
+    assert.deepEqual(got[0], ["start", { side: 1, deck: deckOf(cleanRules(null)).cards, rules: cleanRules(null) }]);
     assert.equal(got.find((x) => x[1]?.k === "sync")[1].seq, 7, "commands count on from the last one");
     assert.equal(srv.paused, false);
     assert.ok(host.playing && !log.host.some((x) => x[0] === "left"));
@@ -281,7 +283,7 @@ test("a third player and a different card version are refused", async () => {
     const link = await connect();
     const got = [];
     link.onText = (t) => got.push(JSON.parse(t));
-    link.send(JSON.stringify({ k: "hello", v: V, cards: CARD_VERSION + "x", name: "Old" }));
+    link.send(JSON.stringify({ k: "hello", v: V, cards: DATA_VERSION + "x", name: "Old" }));
     await soon();
     assert.equal(got[0].reason, "version");
   } finally {
@@ -296,8 +298,8 @@ test("garbage from a peer cannot crash the host", async () => {
   try {
     await guest.join();
     await soon();
-    guest.setReady(true, KINGS);
-    host.setReady(true, KINGS);
+    guest.setReady(true);
+    host.setReady(true);
     await soon();
     for (const t of ["", "null", "{}", '{"k":5}', '{"k":"cmd"}', '{"k":"cmd","c":[1]}', '{"k":"ready","deck":{"length":13}}', '{"k":"emote","id":"__proto__"}', '{"k":"pong","at":"x"}', "x".repeat(9999)]) links[0].send(t);
     links[0].send(new ArrayBuffer(8));
@@ -312,24 +314,24 @@ test("garbage from a peer cannot crash the host", async () => {
 
 test("the host's match rules reach the guest, the match and a guest who reloads", async () => {
   const { host, guest, log, workers, connect } = room();
-  const rules = { lanes: 4, farmCols: 3, modes: ["doubleWheat", "frailCastles"] };
+  const rules = { lanes: 4, farmCols: 3, mode: "frailCastles", deck: "iron-wall" };
   let again = null;
   try {
     await guest.join();
     await until(() => guest.rulesNo === 1);
-    guest.setReady(true, KINGS);
+    guest.setReady(true);
     await until(() => host.ready[1]);
     host.setRules({ ...rules, lanes: 5 });
     assert.equal(host.rules.lanes, 8, "only the allowed sizes");
     host.setRules(rules);
     assert.deepEqual(host.ready, [false, false], "new rules: both must agree again");
-    guest.setReady(true, KINGS); // pressed before the news arrived
-    host.setReady(true, KINGS);
+    guest.setReady(true); // pressed before the news arrived
+    host.setReady(true);
     await until(() => guest.rulesNo === host.rulesNo);
     await soon();
     assert.equal(host.playing, false, "nobody is ready for rules they have not seen");
     assert.deepEqual(log.guest.findLast((x) => x[0] === "lobby")[1].rules, rules);
-    guest.setReady(true, KINGS);
+    guest.setReady(true);
     await until(() => guest.playing);
     for (const n of ["host", "guest"]) assert.deepEqual(log[n].find((x) => x[0] === "start")[1].rules, rules);
     const m = workers[0].server.match;
@@ -353,7 +355,7 @@ test("the host's match rules reach the guest, the match and a guest who reloads"
 });
 
 test("the client view follows the match rules", () => {
-  const rules = cleanRules({ lanes: 6, farmCols: 3, modes: ["frailCastles", "fastOffence", "doubleWheat", "noCooldown"] });
+  const rules = cleanRules({ lanes: 6, farmCols: 3, mode: "frailCastles" });
   const s = new MatchServer({
     seed: 3, decks: [KINGS, KINGS], rules, bot: [{ side: 0, level: "hard" }, { side: 1, level: "hard" }],
     send: (i, m) => i === 1 && v.apply(JSON.parse(JSON.stringify(m))), sendSnapshot: (i, b) => i === 1 && v.applySnapshot(b),

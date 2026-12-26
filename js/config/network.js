@@ -10,7 +10,7 @@ export const NETWORK = Object.freeze({
   roomPrefix: "two-mad-kings-v1-",
   codeAlphabet: "ABCDEFGHJKMNPQRSTUVWXYZ23456789", // no I, L, O, 0 or 1
   codeLength: 6,
-  protocol: 3,
+  protocol: 4,
   snapshotHz: 10,
   interpolationMs: 150,
   unitsPerPacket: 90, // keeps each packet below a typical MTU

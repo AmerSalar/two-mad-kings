@@ -1,5 +1,25 @@
 # Changelog of Two Mad Kings
 
+## 1.4.0 (December 2026)
+
+**Game modes** (asked for by the owner: with 2x Wheat and No cooldown together, a defence could not be beaten)
+- Only one game mode at a time
+- No cooldown bans the Fire-Pot Grenadier, Powder Trapper, Ballista Crew, Volley Captain, Catapult Crew and Repeating Crossbowman. Between bots, unfinished matches fall from 32% to 0.5%, and the median from 19 to 12 minutes
+- New: Offence only. No defenders, and attackers may start on all 16 tiles in front of the own castle. The Powder Saboteur is banned, because it won 75% of its matches there
+- New: Offence only, no cooldown. Both players also get the Fire-Pot Grenadier on top of the deck, as a backup for a lane that is nearly lost. It recharges for 120 seconds: between bots each player throws about one per match, and no more matches stay unfinished than without it (3.7% against 4.3%). With 60 seconds it was 10%
+- Banned cards are dimmed when choosing the deck, and missing from the card bar. The bots know the bans, and defend with troops when there are no defenders
+- The simulator can play a mode: `simulate.js --mode noCooldown`
+- Both players need this version. No card, limit, seed or baseline changed
+
+**Decks** (asked for by the owner, to make every match fair)
+- No more deck building. The host chooses one deck, and both players play it. In practice the bot plays your deck
+- 10 new decks, 14 in all: Rain of Arrows (the usual one), Stone and Timber, Powder Night, Wild Charge, Slow and Certain, Over the Wall, Captain's Call, Bolts and Barrels, Peasants' Revolt and Royal Guard. Every card is in at least one
+- The menu has a page with all decks and their cards. Decks that players built before are no longer used
+- New tool: `tools/balance/decks.js` plays every deck against itself. Blue wins 46-51% in every mode. The balance gate still measures the first four decks
+
+**Known problem**
+- With the standard rules some decks often stall when equally good bots play them: King's Levy is unfinished after 30 minutes in 83% of matches, Iron Wall and Captain's Call in 33%. Powder Night, Dawn Raiders, Rain of Arrows and Slow and Certain always ended
+
 ## 1.3.0 (December 2026)
 
 **Match rules** (asked for by the owner)

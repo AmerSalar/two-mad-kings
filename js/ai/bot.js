@@ -2,7 +2,7 @@
 // wheat, deck and recharge times. It judges cards by their numbers and abilities, never by name,
 // so new cards work without touching this file.
 import { MAP, WALL_TILE } from "../config/map.js";
-import { STANDARD } from "../config/matchRules.js";
+import { STANDARD, isBanned } from "../config/matchRules.js";
 import { createRng } from "../engine/rng.js";
 import { isBlocker, isRanger } from "../engine/rules.js";
 
@@ -52,7 +52,8 @@ export class Bot {
     this.next = match.tick + this.level.think;
     this.m = match;
     this.me = match.players[this.side];
-    this.hand = [...this.me.deck].map((id) => match.cards[id]);
+    this.hand = [...this.me.deck].map((id) => match.cards[id]).filter((c) => !isBanned(c, match.tune));
+    this.guards = this.hand.some((c) => c.category === "defence" && !ability(c, "grenade")); // some modes have no defenders
     const out = [];
     for (let i = 0; i < 2; i++) {
       const cmd = this.decide();
@@ -114,7 +115,7 @@ export class Bot {
 
   decide() {
     const lanes = Array.from({ length: this.lanes }, (_, l) => this.survey(l));
-    const urgent = lanes
+    const urgent = (this.guards ? lanes : [])
       .filter((s) => s.foes.length && s.dps + s.tricks * 25 < s.need * 1.15 && s.near < 24)
       .sort((a, b) => a.near - b.near || b.need - a.need);
     const slip = this.level.mistakes && this.rng.next() < this.level.mistakes;
@@ -122,6 +123,10 @@ export class Bot {
       const cmd = this.defend(urgent[0]) ?? (urgent[1] && this.defend(urgent[1]));
       if (cmd) return cmd;
       if (urgent[0].near < 12 && this.me.wheat < 200) return null; // save up for the answer
+    }
+    if (!this.guards && !slip) {
+      const cmd = this.intercept(lanes);
+      if (cmd !== undefined) return cmd;
     }
     const farms = this.m.farmers[this.side].length;
     const minutes = this.m.time / 60;
@@ -134,7 +139,7 @@ export class Bot {
     const siege = this.siege(lanes, minutes, farms);
     if (siege !== undefined) return siege;
     if (this.plan && this.usable(this.plan)) {
-      if (!this.can(this.plan.card)) return null;
+      if (!this.can(this.plan.card) || this.me.wheat < this.plan.card.cost + this.reserve(minutes)) return null;
       const cmd = this.plan.attack ? this.attackWith(this.plan.card, lanes) : this.fortify(this.plan.card, lanes);
       this.plan = null;
       if (cmd) return cmd;
@@ -155,7 +160,7 @@ export class Bot {
         // Slow, tough troops first; quick ones and helpers catch up.
         const card = this.weighted(troops.map((c) => ({ c, w: (this.attackValue(c, s) ** 2) / c.speed }))).c;
         const back = card.speed > 0.4 ? 0 : MAP.offenceTiles - 1;
-        return { type: "place", card: card.id, lane: s.lane, tile: MAP.defenceTiles + back };
+        return { type: "place", card: card.id, lane: s.lane, tile: this.ahead(s, MAP.defenceTiles + back) };
       }
       if (this.m.tick >= this.assault.until || this.me.wheat < 150) this.assault = null;
       return null;
@@ -178,6 +183,15 @@ export class Bot {
     return null;
   }
 
+  /** Wheat per second. */
+  income() {
+    return this.m.farmers[this.side].length * 1.67 * this.m.tune.wheat;
+  }
+  /** Without defenders, wheat to keep for a fire pot, in case a lane is nearly lost. */
+  reserve(minutes) {
+    const pot = !this.guards && minutes > 2 && this.hand.find((c) => ability(c, "grenade") && this.ready(c));
+    return pot ? pot.cost : 0;
+  }
   usable(plan) {
     return this.m.rechargeLeft(this.side, plan.card.id) < 4 && this.m.tick < plan.until;
   }
@@ -214,8 +228,9 @@ export class Bot {
     return best ? { type: "place", card: best.card.id, lane: best.lane ?? s.lane, tile: best.tile } : null;
   }
 
-  /** Where this card helps in a lane, and how much (w). Null when it makes no sense there. */
-  spotFor(card, s, urgent) {
+  /** Where this card helps in a lane, and how much (w). Null when it makes no sense there.
+   *  worth: the share of its price that a fire pot must destroy. */
+  spotFor(card, s, urgent, worth = 0.8) {
     const { lane, foes, near, mine } = s;
     const get = (t) => ability(card, t);
     const rear = () => {
@@ -269,7 +284,7 @@ export class Bot {
             if (Math.abs(ahead - t - 0.5) <= pot.tiles + 0.4) value += Math.min(pot.damage, f.hp) * (f.card.cost / f.maxHp);
           }
         }
-        if (value > card.cost * 0.8 && (!best || value > best.value)) best = { tile: t, value, w: 1.1 + value / 200 };
+        if (value > card.cost * worth && (!best || value > best.value)) best = { tile: t, value, w: 1.1 + value / 200 };
       }
       return best;
     }
@@ -315,8 +330,8 @@ export class Bot {
   // ---- choosing what to save up for ----
   choosePlan(lanes, minutes) {
     const bare = lanes.filter((s) => s.dps < 8).length;
-    let attack = this.style.attack;
-    if (minutes > 1 && bare > this.lanes / 2) attack -= 0.2;
+    let attack = this.guards ? this.style.attack : 1;
+    if (this.guards && minutes > 1 && bare > this.lanes / 2) attack -= 0.2;
     if (minutes > 6) attack += Math.min(0.4, (minutes - 6) * 0.03);
     const wantAttack = this.rng.next() < attack;
     const options = [];
@@ -326,8 +341,7 @@ export class Bot {
       let w;
       if (wantAttack) w = Math.max(...lanes.map((s) => this.attackValue(card, s)));
       else w = Math.max(0, ...lanes.map((s) => this.spotFor(card, s, s.foes.length > 0)?.w ?? 0));
-      const income = this.m.farmers[this.side].length * 1.67 * this.m.tune.wheat;
-      const wait = Math.max(0, card.cost - this.me.wheat) / Math.max(1, income);
+      const wait = Math.max(0, card.cost - this.me.wheat) / Math.max(1, this.income());
       if (w > 0) options.push({ card, attack: wantAttack, w: (w * w) / (1 + wait * 0.06), until: this.m.tick + 500 });
     }
     return this.weighted(options);
@@ -391,6 +405,52 @@ export class Bot {
     const lane = this.weighted(list).lane;
     const slow = card.speed <= 0.4;
     const tile = MAP.defenceTiles + (slow ? MAP.offenceTiles - 1 : this.rng.int(MAP.offenceTiles));
-    return { type: "place", card: card.id, lane, tile };
+    return { type: "place", card: card.id, lane, tile: this.ahead(lanes[lane], tile) };
+  }
+  /** Without defenders, a troop must not start behind the enemy's back. */
+  ahead(s, tile) {
+    return this.guards || !s.foes.length ? tile : Math.max(0, Math.min(tile, Math.floor(s.near) - 1));
+  }
+
+  /**
+   * Without defenders, troops must stop troops. Compares both sides' health times damage in every lane,
+   * and answers the nearest attack that would get through. Undefined when all lanes are safe.
+   */
+  intercept(lanes) {
+    const power = (list) => {
+      let hp = 0;
+      let dps = 0;
+      for (const [card, life] of list) (hp += life), (dps += card.attack.damage / card.attack.every);
+      return hp * dps;
+    };
+    const alive = (list) => list.map((u) => [u.card, u.hp + u.shield]);
+    const danger = [];
+    for (const s of lanes) {
+      if (!s.foes.length || s.near > MAP.sideTiles + 2) continue;
+      const far = Math.max(...s.foes.map((f) => this.dist(f)));
+      const own = alive(this.m.troops[s.lane][this.side].filter((u) => this.dist(u) <= far));
+      const foe = power(alive(s.foes));
+      if (power(own) < foe) danger.push({ s, own, foe });
+    }
+    if (!danger.length) return undefined;
+    danger.sort((a, b) => a.s.near - b.s.near);
+    for (const { s, own, foe } of danger) {
+      // a crowd in a lane that is nearly lost: throw a fire pot, or save up for it if that takes only seconds
+      const pot = s.near < MAP.defenceTiles && this.hand.find((c) => ability(c, "grenade") && this.ready(c));
+      const spot = pot && this.spotFor(pot, s, true, 0.5);
+      if (spot && this.can(pot)) return { type: "place", card: pot.id, lane: s.lane, tile: spot.tile };
+      if (spot && this.me.wheat + this.income() * 8 >= pot.cost) return null;
+      const options = [];
+      for (const card of this.hand) {
+        if (card.category !== "offence" || !this.can(card)) continue;
+        const life = card.hp + (ability(card, "shield")?.hp ?? 0);
+        const blast = ability(card, "detonate");
+        const wins = blast ? s.hp / Math.max(s.hp - blast.damage, s.hp * 0.2) : power([...own, [card, life]]) / foe;
+        options.push({ card, w: (Math.min(1.3, wins) ** 2 / Math.sqrt(card.cost)) ** 2 });
+      }
+      const best = this.weighted(options);
+      if (best) return { type: "place", card: best.card.id, lane: s.lane, tile: this.ahead(s, MAP.sideTiles - 1) };
+    }
+    return danger[0].s.near < 12 ? null : undefined; // save up for the answer
   }
 }

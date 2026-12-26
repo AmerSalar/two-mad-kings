@@ -368,7 +368,7 @@ export class GameRenderer {
     if (pl?.mode === "card") {
       const card = CARDS[pl.card];
       for (const [lane, tile] of shownTiles(card, pl.taken, this.layout)) add(lane, tile, 0.93, 0.85, 0.58, 0.5);
-      if (pl.tile && pl.tile.side === side && !zoneError(card, pl.tile.tile, this.layout.farmCols)) {
+      if (pl.tile && pl.tile.side === side && !zoneError(card, pl.tile.tile, this.layout.farmCols, this.layout.offenceFrom)) {
         const { lane, tile } = pl.tile;
         add(lane, tile, pl.ok ? 0.45 : 0.95, pl.ok ? 0.95 : 0.25, pl.ok ? 0.35 : 0.15, 1, 0.98);
         const range = card.attack?.shot && card.category === "defence" ? card.attack.range : 0;

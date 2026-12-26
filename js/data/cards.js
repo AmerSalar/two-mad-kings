@@ -18,10 +18,12 @@ export const CARDS = Object.freeze(Object.fromEntries(CARD_LIST.map((c) => [c.id
 /** Numbers used on the wire. Both players must have the same card version. */
 export const CARD_INDEX = new Map(CARD_LIST.map((c, i) => [c.id, i]));
 
-/** Changes whenever any card's rules change, so mismatched players get a clear message. */
-export const CARD_VERSION = (() => {
-  const rules = CARD_LIST.map(({ model, sound, text, name, ...rest }) => rest);
+/** A short fingerprint of a text. */
+export const hash = (text) => {
   let h = 0x811c9dc5;
-  for (const ch of JSON.stringify(rules)) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
   return h.toString(16).padStart(8, "0");
-})();
+};
+
+/** Changes whenever any card's rules change, so mismatched players get a clear message. */
+export const CARD_VERSION = hash(JSON.stringify(CARD_LIST.map(({ model, sound, text, name, ...rest }) => rest)));

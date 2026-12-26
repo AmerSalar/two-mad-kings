@@ -2,7 +2,7 @@
 // It never looks at a card's id. Cards are numbers plus abilities (see abilities/index.js).
 import { MAP, WALL_TILE } from "../config/map.js";
 import { ECONOMY } from "../config/economy.js";
-import { MAX_FARM_COLS, STANDARD, tuning } from "../config/matchRules.js";
+import { MAX_FARM_COLS, STANDARD, isBanned, rechargeOf, tuning, withExtras } from "../config/matchRules.js";
 import { SIM } from "../config/sim.js";
 import { createRng } from "./rng.js";
 import { compileHooks } from "./abilities/index.js";
@@ -33,6 +33,7 @@ export class Match {
     this.lanes = rules.lanes;
     this.farmCols = rules.farmCols;
     this.tune = tuning(rules);
+    this.offenceFrom = this.tune.offenceFrom;
     this.rng = createRng(seed);
     this.dt = 1 / SIM.tickRate;
     this.tick = 0;
@@ -52,7 +53,7 @@ export class Match {
     this.winner = null; // 0, 1 or "draw"
     const start = cards[ECONOMY.starterCard].cost;
     this.players = decks.map((deck) => ({
-      deck: new Set(deck),
+      deck: new Set(withExtras(deck, this.tune)),
       wheat: start,
       castle: castleHp ?? this.tune.castleHp,
       readyAt: new Map(),
@@ -231,12 +232,25 @@ export class Match {
     if (typeof cardId !== "string" || !player?.deck.has(cardId)) return "card";
     if (!Number.isInteger(lane) || lane < 0 || lane >= this.lanes || !zoneOf(tile, this.farmCols)) return "tile";
     const card = this.cards[cardId];
-    const wrong = zoneError(card, tile, this.farmCols);
+    if (isBanned(card, this.tune)) return "banned";
+    const wrong = zoneError(card, tile, this.farmCols, this.offenceFrom);
     if (wrong) return wrong;
     if (card.category !== "offence" && this.unitAt(side, lane, tile)) return "taken";
     if (this.rechargeLeft(side, cardId) > 0) return "recharge";
     if (player.wheat < card.cost) return "wheat";
     return null;
+  }
+  /** Where a new troop starts: in the middle of the tile. When troops may start among the enemy, it
+   *  steps up to the rearmost enemy on that tile, or the two would walk away from each other. */
+  startX(side, lane, tile) {
+    let x = tileX(side, tile);
+    if (this.offenceFrom >= MAP.defenceTiles) return x;
+    const dir = side === 0 ? 1 : -1;
+    const middle = x;
+    for (const e of this.enemies(side, lane)) {
+      if (e.alive && !e.hidden && Math.abs(e.x - middle) <= 0.5 && (e.x - x) * dir < 0) x = e.x;
+    }
+    return x;
   }
   place(side, cardId, lane, tile) {
     const reason = this.placeError(side, cardId, lane, tile);
@@ -244,10 +258,11 @@ export class Match {
     const card = this.cards[cardId];
     const player = this.players[side];
     player.wheat -= card.cost;
-    player.readyAt.set(cardId, this.tick + Math.round((card.recharge * this.tune.recharge) / this.dt));
+    player.readyAt.set(cardId, this.tick + Math.round(rechargeOf(card, this.tune) / this.dt));
     player.stats.placed++;
     player.stats.spent += card.cost;
-    const unit = this.spawn(card, side, lane, card.category === "offence" ? null : tile, tileX(side, tile));
+    const troop = card.category === "offence";
+    const unit = this.spawn(card, side, lane, troop ? null : tile, troop ? this.startX(side, lane, tile) : tileX(side, tile));
     return { ok: true, unit };
   }
   shovelError(side, lane, tile) {

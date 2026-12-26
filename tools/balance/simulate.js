@@ -7,8 +7,10 @@
 //   --only a,b           with --part focus: only these cards
 //   --cores 4            processor cores to use (default: 70% of them)
 //   --patch file.json    try number changes without editing cards: { "archer": { "hp": 280 } }
+//   --mode noCooldown    play with a game mode (ids in js/config/matchRules.js); the gate never uses this
 //   --json file.json     also save the results
 import { readFileSync, writeFileSync } from "node:fs";
+import { MODES } from "../../js/config/matchRules.js";
 import { CARDS } from "../../js/data/cards.js";
 import { CORES, runMatches } from "./pool.js";
 import { cardJobs, cardRates, deckJobs, deckRates, lengths, mirrorJobs, score, styleRates, tally } from "./suites.js";
@@ -19,7 +21,7 @@ export function args(list = process.argv.slice(2)) {
   return out;
 }
 
-export async function simulate({ matches = 1200, seed = 1, part = null, cores = CORES, patch = {}, onProgress } = {}) {
+export async function simulate({ matches = 1200, seed = 1, part = null, cores = CORES, patch = {}, mode = null, onProgress } = {}) {
   const want = (p) => !part || part === p;
   const n = part ? { [part]: matches } : { cards: Math.round(matches * 0.5), decks: Math.round(matches * 0.3), mirror: matches - Math.round(matches * 0.5) - Math.round(matches * 0.3) };
   const jobs = {
@@ -28,7 +30,7 @@ export async function simulate({ matches = 1200, seed = 1, part = null, cores = 
     mirror: want("mirror") ? mirrorJobs(n.mirror, seed * 10 + 3) : [],
   };
   const all = [...jobs.cards, ...jobs.decks, ...jobs.mirror];
-  const results = await runMatches(all, { cores, patch, onProgress });
+  const results = await runMatches(all, { cores, patch, mode, onProgress });
   const cut = { cards: results.slice(0, jobs.cards.length), decks: results.slice(jobs.cards.length, jobs.cards.length + jobs.decks.length), mirror: results.slice(jobs.cards.length + jobs.decks.length) };
   const blue = tally();
   cut.mirror.forEach((r) => blue.add("Blue", score(r, 0)));
@@ -43,9 +45,9 @@ export async function simulate({ matches = 1200, seed = 1, part = null, cores = 
 }
 
 /** Every card in turn: both sides play the same deck, except that only one of them has the card. */
-export async function focus({ ids, matches = 300, seed = 1, cores = CORES, patch = {} }) {
+export async function focus({ ids, matches = 300, seed = 1, cores = CORES, patch = {}, mode = null }) {
   const jobs = ids.flatMap((id) => cardJobs(matches, seed * 10 + 4, { focus: id }));
-  const results = await runMatches(jobs, { cores, patch });
+  const results = await runMatches(jobs, { cores, patch, mode });
   const t = tally();
   results.forEach((r, k) => t.add(ids[Math.floor(k / matches)], score(r, k % matches % 2 ? 0 : 1)));
   return t.rows().sort((x, y) => y.rate - x.rate);
@@ -68,19 +70,20 @@ export function print(r) {
 
 if (process.argv[1]?.endsWith("simulate.js")) {
   const a = args();
+  if (a.mode && !Object.hasOwn(MODES, a.mode)) throw new Error(`No such game mode. Choose from: ${Object.keys(MODES).join(", ")}`);
   const t = Date.now();
   let shown = 0;
   if (a.part === "focus") {
     const ids = a.only ? a.only.split(",") : Object.values(CARDS).filter((c) => c.category !== "economy").map((c) => c.id);
     const patch = a.patch ? JSON.parse(readFileSync(a.patch, "utf8")) : {};
-    const rows = await focus({ ids, matches: Number(a.matches) || 300, seed: Number(a.seed) || 1, cores: Number(a.cores) || CORES, patch });
+    const rows = await focus({ ids, matches: Number(a.matches) || 300, seed: Number(a.seed) || 1, cores: Number(a.cores) || CORES, patch, mode: a.mode || null });
     console.log(`The same deck with and without the card, seed ${Number(a.seed) || 1}`);
     for (const x of rows) console.log(`  ${CARDS[x.key].name.padEnd(22)} ${pct(x)}${Math.abs(x.rate - 50) > 5 ? "  outside 45-55" : ""}`);
     if (a.json) writeFileSync(a.json, JSON.stringify(rows, null, 1));
     process.exit(0);
   }
   const r = await simulate({
-    matches: Number(a.matches) || 1200, seed: Number(a.seed) || 1, part: a.part || null, cores: Number(a.cores) || CORES,
+    matches: Number(a.matches) || 1200, seed: Number(a.seed) || 1, part: a.part || null, cores: Number(a.cores) || CORES, mode: a.mode || null,
     patch: a.patch ? JSON.parse(readFileSync(a.patch, "utf8")) : {},
     onProgress: (d, n) => { if (process.stderr.isTTY && Date.now() - shown > 500) { shown = Date.now(); process.stderr.write(`\r${d}/${n}`); } },
   });

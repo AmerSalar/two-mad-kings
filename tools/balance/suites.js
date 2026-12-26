@@ -5,6 +5,7 @@ import { STYLES } from "../../js/ai/bot.js";
 import { createRng } from "../../js/engine/rng.js";
 import { DECK } from "../../js/config/economy.js";
 
+const GATE = READY_DECKS.slice(0, 4); // the decks the gate has always measured, so its results can be compared
 const STYLE_IDS = Object.keys(STYLES);
 
 export function randomDeck(rng, list = CARD_LIST) {
@@ -17,17 +18,17 @@ export function randomDeck(rng, list = CARD_LIST) {
   return [...pick("economy", DECK.economy), ...pick("defence", DECK.defence), ...pick("offence", DECK.offence)];
 }
 
-/** Every ready-made deck against every other, both ways round. */
+/** Each of the first four decks against every other, both ways round. */
 export function deckJobs(count, seed = 1) {
   const rng = createRng(seed);
   const pairs = [];
-  for (let i = 0; i < READY_DECKS.length; i++) for (let j = 0; j < READY_DECKS.length; j++) if (i !== j) pairs.push([i, j]);
+  for (let i = 0; i < GATE.length; i++) for (let j = 0; j < GATE.length; j++) if (i !== j) pairs.push([i, j]);
   return Array.from({ length: count }, (_, k) => {
     const [i, j] = pairs[k % pairs.length];
     return {
       seed: seed * 100000 + k,
       ids: [i, j],
-      decks: [READY_DECKS[i].cards, READY_DECKS[j].cards],
+      decks: [GATE[i].cards, GATE[j].cards],
       styles: [rng.pick(STYLE_IDS), rng.pick(STYLE_IDS)],
     };
   });
@@ -57,7 +58,7 @@ export function cardJobs(count, seed = 2, { list = CARD_LIST, focus = null } = {
 export function mirrorJobs(count, seed = 3) {
   const rng = createRng(seed);
   return Array.from({ length: count }, (_, k) => {
-    const deck = k % 2 ? randomDeck(rng) : READY_DECKS[(k / 2) % READY_DECKS.length].cards;
+    const deck = k % 2 ? randomDeck(rng) : GATE[(k / 2) % GATE.length].cards;
     const style = rng.pick(STYLE_IDS);
     return { seed: seed * 100000 + k, decks: [deck, deck], styles: [style, style] };
   });
@@ -106,7 +107,7 @@ export function cardRates(jobs, results) {
 }
 export function deckRates(jobs, results) {
   const t = tally();
-  jobs.forEach((j, k) => { for (const side of [0, 1]) t.add(READY_DECKS[j.ids[side]].name, score(results[k], side)); });
+  jobs.forEach((j, k) => { for (const side of [0, 1]) t.add(GATE[j.ids[side]].name, score(results[k], side)); });
   return t.rows();
 }
 export function styleRates(jobs, results) {

@@ -2,12 +2,14 @@
 import { Match } from "../../js/engine/match.js";
 import { Bot } from "../../js/ai/bot.js";
 import { CARDS } from "../../js/data/cards.js";
+import { cleanRules } from "../../js/config/matchRules.js";
 
 export const LIMIT_MINUTES = 30;
 
-export function playMatch({ seed, decks, styles, level = "hard", cards = CARDS, castleHp }) {
-  const match = new Match({ seed, decks, cards, castleHp });
-  const bots = [0, 1].map((side) => new Bot({ side, level, style: styles[side], seed }));
+export function playMatch({ seed, decks, styles, level = "hard", cards = CARDS, castleHp, mode = null }) {
+  const rules = cleanRules({ mode });
+  const match = new Match({ seed, decks, cards, castleHp, rules });
+  const bots = [0, 1].map((side) => new Bot({ side, level, style: styles[side], seed, rules }));
   const limit = LIMIT_MINUTES * 60 * 20;
   while (!match.over && match.tick < limit) {
     for (const bot of bots) for (const c of bot.think(match)) match.place(bot.side, c.card, c.lane, c.tile);

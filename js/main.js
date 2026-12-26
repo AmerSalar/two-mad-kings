@@ -146,9 +146,10 @@ class App {
   // A real battle between two bots plays behind the menus.
   startDemo() {
     if (this.demo) return;
-    const decks = [pick(READY_DECKS).cards, pick(READY_DECKS).cards];
+    const deck = pick(READY_DECKS).cards;
+    const decks = [deck, deck];
     const styles = Object.keys(STYLES);
-    const view = new ClientView({ side: 0, deck: decks[0], delayMs: 60, now: () => this.demo?.ms ?? 0 });
+    const view = new ClientView({ side: 0, deck, delayMs: 60, now: () => this.demo?.ms ?? 0 });
     const server = new MatchServer({
       seed: Math.floor(Math.random() * 1e9), decks,
       bot: [0, 1].map((side) => ({ side, level: "hard", style: pick(styles) })),
@@ -190,8 +191,7 @@ class App {
     this.newPractice();
   }
   newPractice() {
-    const deck = this.store.current().cards;
-    this.wire(new PracticeSession({ makeWorker, deck, rules: this.store.settings.rules, botDeck: pick(READY_DECKS).cards, level: this.level, style: this.level === "easy" ? "economy" : pick(Object.keys(STYLES)) }));
+    this.wire(new PracticeSession({ makeWorker, rules: this.store.settings.rules, level: this.level, style: this.level === "easy" ? "economy" : pick(Object.keys(STYLES)) }));
     this.session.start();
   }
   host() {
@@ -259,7 +259,6 @@ class App {
         this.setBanner(on ? (seconds ? `Connection lost. Waiting ${seconds} s for ${isHost ? "your opponent" : "the host"} to come back...` : "The match is paused.") : null);
       }))
       .on("emote", live((id) => this.hud.active && this.hud.say(1 - this.view.side, id)))
-      .on("badDeck", live(() => this.notice("The host could not accept that deck.")))
       .on("left", live((during) => {
         this.setBanner(null);
         if (during && this.view?.winner === null) return this.fail("lost", "Your opponent left the match.");
