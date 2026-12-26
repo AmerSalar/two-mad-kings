@@ -1,4 +1,5 @@
-// Map size. [LOCKED]: 8 lanes, 32 tiles each, 12 defence + 4 offence tiles per player.
+// The standard map. [LOCKED]: 8 lanes, 32 tiles each, 12 defence + 4 offence tiles per player.
+// The host may choose other numbers of lanes and farm columns for a match: see matchRules.js.
 export const MAP = Object.freeze({
   lanes: 8,
   laneTiles: 32,
@@ -9,8 +10,6 @@ export const MAP = Object.freeze({
 });
 
 // Tile numbers are counted from the owner's own castle, the same for both players:
-//   -3, -2  farm columns    -1  castle wall    0..11  defence    12..15  offence
+//   ..., -3, -2  farm columns    -1  castle wall    0..11  defence    12..15  offence
 export const WALL_TILE = -1;
-export const FARM_TILES = Object.freeze(Array.from({ length: MAP.farmCols }, (_, i) => -2 - i));
-export const MIN_TILE = -1 - MAP.farmCols;
 export const MAX_TILE = MAP.sideTiles - 1;

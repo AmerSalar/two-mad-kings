@@ -6,7 +6,8 @@ export default {
     unit.vars.harvest = (unit.vars.harvest ?? 0) + sim.dt;
     if (unit.vars.harvest + 1e-9 < p.every) return;
     unit.vars.harvest -= p.every;
-    sim.addWheat(unit.side, p.amount);
-    sim.emit({ t: "harvest", id: unit.id, side: unit.side, amount: p.amount });
+    const amount = p.amount * sim.tune.wheat;
+    sim.addWheat(unit.side, amount);
+    sim.emit({ t: "harvest", id: unit.id, side: unit.side, amount });
   },
 };

@@ -1,6 +1,6 @@
 # Two Mad Kings
 
-A 3D castle lane war for two players, straight from the browser. Blue and Red each defend a castle, grow wheat, and send troops down 8 long lanes to bring the other castle down.
+A 3D castle lane war for two players, straight from the browser. Blue and Red each defend a castle, grow wheat, and send troops down up to 8 long lanes to bring the other castle down.
 
 No accounts, no server, no installation. One player's computer runs the match and the other joins with a 6-character code. Every model, texture, animation, sound and song is made by the game's own code.
 
@@ -41,6 +41,20 @@ If the connection drops, or the guest reloads the page, the match pauses and the
 **Trust:** the host's browser controls the match. The game checks everything the guest sends, but nobody checks the host. Somebody who changes the code on their own computer could cheat as host, so play with people you trust.
 
 **Privacy:** the free PeerJS service only introduces the two browsers to each other. The match itself goes directly between them, so the two players can see each other's IP address.
+
+## Change the rules
+
+The host sets the match rules in the room, and the guest sees them before pressing Ready. Practice has the same choices.
+
+- **Lanes:** 4, 6 or 8
+- **Wheat columns:** 1, 2 or 3
+- **Game modes**, as many at once as you like:
+  - **2x Wheat:** farmers harvest twice as much
+  - **1 HP castles:** the first hit on a castle wins
+  - **Faster offence:** attackers walk and strike 1.5 times as fast
+  - **No cooldown:** cards need no time to recharge
+
+The standard rules are 8 lanes, 2 wheat columns and no modes. The cards are balanced for those.
 
 ## When joining does not work
 

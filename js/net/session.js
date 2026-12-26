@@ -1,6 +1,7 @@
 // Host and Guest sessions. They talk through a "link" (see peer.js), so tests can use a fake one.
 //   link.send(text)  link.sendBinary(buffer)  link.close()  link.onText  link.onBinary  link.onClose
 import { NETWORK } from "../config/network.js";
+import { cleanRules } from "../config/matchRules.js";
 import { SIM } from "../config/sim.js";
 import { CARDS, CARD_VERSION } from "../data/cards.js";
 import { deckProblems } from "../engine/rules.js";
@@ -57,10 +58,12 @@ class Session {
 
 export class HostSession extends Session {
   /** worker: anything with postMessage and onmessage, such as the match worker. */
-  constructor({ name, makeWorker }) {
+  constructor({ name, makeWorker, rules = null }) {
     super();
     this.name = cleanName(name);
     this.makeWorker = makeWorker;
+    this.rules = cleanRules(rules);
+    this.rulesNo = 1; // goes up with every change, so nobody is ready for rules they have not seen
     this.token = null;
     this.ready = [false, false];
     this.decks = [null, null];
@@ -94,7 +97,7 @@ export class HostSession extends Session {
     if (old) old.close();
     if (!back) this.token = token();
     this.peerName = cleanName(msg.name);
-    this.tell({ k: "welcome", token: this.token, name: this.name, playing: this.playing });
+    this.tell({ k: "welcome", token: this.token, name: this.name, playing: this.playing, rules: this.rules });
     clearInterval(this.countdown);
     if (this.playing) {
       this.post({ type: "sync", side: 1 });
@@ -111,6 +114,7 @@ export class HostSession extends Session {
     if (msg.k === "cmd") {
       if (this.playing) this.post({ type: "cmd", side: 1, cmd: msg.c });
     } else if (msg.k === "ready" && !this.playing) {
+      if (msg.on && msg.rulesNo !== this.rulesNo) return this.lobby(); // ready for older rules: ask again
       const deck = cleanDeck(msg.deck);
       if (msg.on && (!deck || deckProblems(deck, CARDS).length)) return this.tell({ k: "badDeck" });
       this.decks[1] = msg.on ? deck : null;
@@ -123,8 +127,16 @@ export class HostSession extends Session {
     else if (msg.k === "bye") this.left();
   }
   lobby() {
-    this.tell({ k: "lobby", host: this.ready[0], guest: this.ready[1] });
-    this.fire("lobby", { me: this.ready[0], other: this.ready[1], present: !!this.link });
+    this.tell({ k: "lobby", host: this.ready[0], guest: this.ready[1], rules: this.rules, rulesNo: this.rulesNo });
+    this.fire("lobby", { me: this.ready[0], other: this.ready[1], present: !!this.link, rules: this.rules });
+  }
+  /** Only between matches. Both players must then press Ready again. */
+  setRules(rules) {
+    if (this.playing) return;
+    this.rules = cleanRules(rules);
+    this.rulesNo++;
+    this.ready = [false, false];
+    this.lobby();
   }
   setReady(on, deck) {
     if (this.playing) return;
@@ -138,13 +150,13 @@ export class HostSession extends Session {
     if (!this.ready[0] || !this.ready[1] || !this.link || this.playing) return;
     this.playing = true;
     this.ready = [false, false];
-    this.tell({ k: "start" });
-    this.fire("start", { side: 0, deck: this.decks[0] });
+    this.tell({ k: "start", rules: this.rules });
+    this.fire("start", { side: 0, deck: this.decks[0], rules: this.rules });
     this.worker?.terminate();
     this.worker = this.makeWorker();
     this.worker.onmessage = ({ data }) => this.deliver(data);
     const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    this.post({ type: "start", options: { seed, decks: this.decks } });
+    this.post({ type: "start", options: { seed, decks: this.decks, rules: this.rules } });
   }
   deliver({ side, msg, snap, error }) {
     if (error) return this.fire("error", error);
@@ -257,7 +269,7 @@ export class GuestSession extends Session {
           this.resuming = false;
           if (msg.playing) {
             this.playing = true;
-            return this.fire("start", { side: 1, deck: this.deck }); // the full state follows
+            return this.fire("start", { side: 1, deck: this.deck, rules: cleanRules(msg.rules) }); // the full state follows
           }
         }
         if (this.lostAt) {
@@ -268,11 +280,13 @@ export class GuestSession extends Session {
         }
         return this.fire("joined", this.peerName);
       case "refuse": return this.end(msg.reason === "version" ? "version" : this.resuming ? "expired" : "full");
-      case "lobby": return this.fire("lobby", { me: !!msg.guest, other: !!msg.host, present: true });
+      case "lobby":
+        this.rulesNo = msg.rulesNo;
+        return this.fire("lobby", { me: !!msg.guest, other: !!msg.host, present: true, rules: cleanRules(msg.rules) });
       case "badDeck": return this.fire("badDeck");
       case "start":
         this.playing = true;
-        return this.fire("start", { side: 1, deck: this.deck });
+        return this.fire("start", { side: 1, deck: this.deck, rules: cleanRules(msg.rules) });
       case "pause": return this.fire("pause", !!msg.on, 0);
       case "ev": case "sync":
         this.fire("message", msg);
@@ -283,7 +297,7 @@ export class GuestSession extends Session {
   }
   setReady(on, deck) {
     this.deck = deck.slice();
-    this.tell({ k: "ready", on, deck: this.deck });
+    this.tell({ k: "ready", on, deck: this.deck, rulesNo: this.rulesNo });
   }
   command(c) {
     this.tell({ k: "cmd", c });
@@ -339,8 +353,9 @@ export class GuestSession extends Session {
 
 /** Practice against a bot: the same worker and messages, without a network. */
 export class PracticeSession extends Session {
-  constructor({ makeWorker, deck, botDeck, level, style }) {
+  constructor({ makeWorker, deck, botDeck, level, style, rules = null }) {
     super();
+    this.rules = cleanRules(rules);
     this.start = () => {
       this.worker?.terminate();
       this.worker = makeWorker();
@@ -350,9 +365,9 @@ export class PracticeSession extends Session {
         else if (data.msg) this.fire("message", data.msg);
         else this.fire("snapshot", data.snap);
       };
-      this.fire("start", { side: 0, deck });
+      this.fire("start", { side: 0, deck, rules: this.rules });
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      this.post({ type: "start", options: { seed, decks: [deck, botDeck], bot: { side: 1, level, style } } });
+      this.post({ type: "start", options: { seed, decks: [deck, botDeck], rules: this.rules, bot: { side: 1, level, style } } });
     };
   }
   post(m) {

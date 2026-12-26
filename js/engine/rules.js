@@ -1,6 +1,7 @@
 // Placement and deck rules. Pure functions, used by the host, the interface and the bots.
-import { MAP, WALL_TILE, MIN_TILE, MAX_TILE } from "../config/map.js";
+import { MAP, WALL_TILE, MAX_TILE } from "../config/map.js";
 import { DECK } from "../config/economy.js";
+import { STANDARD } from "../config/matchRules.js";
 
 export const REASONS = Object.freeze({
   over: "The match is over",
@@ -18,8 +19,8 @@ export const REASONS = Object.freeze({
   rate: "Too many commands",
 });
 
-export function zoneOf(tile) {
-  if (!Number.isInteger(tile) || tile < MIN_TILE || tile > MAX_TILE) return null;
+export function zoneOf(tile, farmCols = STANDARD.farmCols) {
+  if (!Number.isInteger(tile) || tile < WALL_TILE - farmCols || tile > MAX_TILE) return null;
   if (tile < WALL_TILE) return "farm";
   if (tile === WALL_TILE) return "wall";
   return tile < MAP.defenceTiles ? "defence" : "offence";
@@ -29,8 +30,8 @@ export const isRanger = (card) => card.category === "defence" && card.tags.inclu
 export const isBlocker = (card) => card.tags.includes("blocker");
 
 /** Returns null when the card may go in that zone, or a REASONS key. Ignores occupancy. */
-export function zoneError(card, tile) {
-  const zone = zoneOf(tile);
+export function zoneError(card, tile, farmCols = STANDARD.farmCols) {
+  const zone = zoneOf(tile, farmCols);
   if (!zone) return "tile";
   if (card.category === "economy") return zone === "farm" ? null : "farm";
   if (card.category === "offence") return zone === "offence" ? null : "offence";
@@ -79,11 +80,11 @@ export function repairDeck(deck, cards) {
  * The tiles to show on the map. LOCKED: the grid is invisible unless a card is being placed, and
  * then only the tiles where that card may go are shown. `taken(lane, tile)` hides occupied ones.
  */
-export function shownTiles(card, taken = () => false) {
+export function shownTiles(card, taken = () => false, { lanes, farmCols } = STANDARD) {
   const out = [];
   if (!card) return out;
-  for (let lane = 0; lane < MAP.lanes; lane++) {
-    for (let tile = -1 - MAP.farmCols; tile < MAP.sideTiles; tile++) if (!zoneError(card, tile) && !taken(lane, tile)) out.push([lane, tile]);
+  for (let lane = 0; lane < lanes; lane++) {
+    for (let tile = WALL_TILE - farmCols; tile < MAP.sideTiles; tile++) if (!zoneError(card, tile, farmCols) && !taken(lane, tile)) out.push([lane, tile]);
   }
   return out;
 }

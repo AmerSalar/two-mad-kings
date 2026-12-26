@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { NETWORK } from "../js/config/network.js";
 import { CASTLE } from "../js/config/castle.js";
+import { cleanRules } from "../js/config/matchRules.js";
 import { CARD_VERSION } from "../js/data/cards.js";
 import { MatchServer } from "../js/net/server.js";
 import { ClientView } from "../js/net/view.js";
@@ -243,7 +244,7 @@ test("a guest who reloads the page comes back into the match", async () => {
     for (const e of ["start", "message", "ended"]) again.on(e, (x) => got.push([e, x]));
     await again.join();
     await until(() => got.some((x) => x[1]?.k === "sync"));
-    assert.deepEqual(got[0], ["start", { side: 1, deck: KINGS }]);
+    assert.deepEqual(got[0], ["start", { side: 1, deck: KINGS, rules: cleanRules(null) }]);
     assert.equal(got.find((x) => x[1]?.k === "sync")[1].seq, 7, "commands count on from the last one");
     assert.equal(srv.paused, false);
     assert.ok(host.playing && !log.host.some((x) => x[0] === "left"));
@@ -307,4 +308,62 @@ test("garbage from a peer cannot crash the host", async () => {
     host.close();
     guest.close();
   }
+});
+
+test("the host's match rules reach the guest, the match and a guest who reloads", async () => {
+  const { host, guest, log, workers, connect } = room();
+  const rules = { lanes: 4, farmCols: 3, modes: ["doubleWheat", "frailCastles"] };
+  let again = null;
+  try {
+    await guest.join();
+    await until(() => guest.rulesNo === 1);
+    guest.setReady(true, KINGS);
+    await until(() => host.ready[1]);
+    host.setRules({ ...rules, lanes: 5 });
+    assert.equal(host.rules.lanes, 8, "only the allowed sizes");
+    host.setRules(rules);
+    assert.deepEqual(host.ready, [false, false], "new rules: both must agree again");
+    guest.setReady(true, KINGS); // pressed before the news arrived
+    host.setReady(true, KINGS);
+    await until(() => guest.rulesNo === host.rulesNo);
+    await soon();
+    assert.equal(host.playing, false, "nobody is ready for rules they have not seen");
+    assert.deepEqual(log.guest.findLast((x) => x[0] === "lobby")[1].rules, rules);
+    guest.setReady(true, KINGS);
+    await until(() => guest.playing);
+    for (const n of ["host", "guest"]) assert.deepEqual(log[n].find((x) => x[0] === "start")[1].rules, rules);
+    const m = workers[0].server.match;
+    assert.deepEqual([m.lanes, m.farmCols, m.players[1].castle], [4, 3, 1]);
+    host.setRules({ lanes: 8 });
+    assert.equal(host.rules.lanes, 4, "fixed during a match");
+    const resume = guest.ticket();
+    guest.away();
+    await until(() => workers[0].server.paused);
+    again = new GuestSession({ name: "Bob", connect, resume });
+    let got = null;
+    again.on("start", (x) => (got = x.rules));
+    await again.join();
+    await until(() => got);
+    assert.deepEqual(got, rules);
+  } finally {
+    host.close();
+    guest.close();
+    again?.close();
+  }
+});
+
+test("the client view follows the match rules", () => {
+  const rules = cleanRules({ lanes: 6, farmCols: 3, modes: ["frailCastles", "fastOffence", "doubleWheat", "noCooldown"] });
+  const s = new MatchServer({
+    seed: 3, decks: [KINGS, KINGS], rules, bot: [{ side: 0, level: "hard" }, { side: 1, level: "hard" }],
+    send: (i, m) => i === 1 && v.apply(JSON.parse(JSON.stringify(m))), sendSnapshot: (i, b) => i === 1 && v.applySnapshot(b),
+  });
+  const v = new ClientView({ side: 1, deck: KINGS, rules, now: () => s.match.tick * 50 });
+  s.sync(1);
+  assert.deepEqual(v.castles, [1, 1]);
+  for (let i = 0; i < 2400; i++) s.step();
+  assert.ok(s.match.units.size > 10);
+  assert.deepEqual([...v.units.keys()].sort(), [...s.match.units.keys()].sort());
+  v.applyRow(["s", 60000, 0, 0, 6, 0, 1, 10, 0, 0, 0, 0], 5);
+  assert.equal(v.units.has(60000), false, "no units outside the lanes of this match");
 });

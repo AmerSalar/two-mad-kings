@@ -1,7 +1,6 @@
 // The in-match interface: card bar, placing, shovel, minimap, alerts, tooltips and hotkeys.
 import { MAP, WALL_TILE } from "../config/map.js";
 import { NETWORK } from "../config/network.js";
-import { CASTLE } from "../config/castle.js";
 import { CARDS } from "../data/cards.js";
 import { REASONS, zoneError } from "../engine/rules.js";
 import { EMOTES, FLAG } from "../net/protocol.js";
@@ -101,7 +100,7 @@ export class Hud {
       h("button", { type: "button", class: "mute", onclick: (e) => { this.muted = !this.muted; e.target.textContent = this.muted ? "Unmute opponent" : "Mute opponent"; } }, this.muted ? "Unmute opponent" : "Mute opponent"));
     this.tip = h("div", { class: "tip", hidden: true });
     this.toasts = h("div", { class: "toasts", role: "status" });
-    this.alerts = Array.from({ length: MAP.lanes }, (_, lane) => {
+    this.alerts = Array.from({ length: this.view.rules.lanes }, (_, lane) => {
       const el = h("button", { class: "alert", type: "button", hidden: true, "aria-label": `Enemy in lane ${lane + 1}`, onclick: () => this.jump(this.alertLanes.get(lane)?.x) }, "!");
       return el;
     });
@@ -174,13 +173,13 @@ export class Hud {
   cardError(card) {
     if (this.view.winner !== null) return "over";
     if (this.paused) return "paused";
-    if (this.view.rechargeLeft(card.id) > 0.02 || this.pending.some((p) => p.card === card.id)) return "recharge";
+    if (this.view.rechargeLeft(card.id) > 0.02 || (this.view.tune.recharge > 0 && this.pending.some((p) => p.card === card.id))) return "recharge";
     if (this.view.wheat - this.spent() < card.cost) return "wheat";
     return null;
   }
   tileError(card, spot) {
     if (!spot || spot.side !== this.view.side) return "tile";
-    return zoneError(card, spot.tile) ?? (card.category !== "offence" && this.taken(spot.lane, spot.tile) ? "taken" : null);
+    return zoneError(card, spot.tile, this.view.rules.farmCols) ?? (card.category !== "offence" && this.taken(spot.lane, spot.tile) ? "taken" : null);
   }
   taken(lane, tile) {
     return this.occupied.has(lane * 64 + tile);
@@ -291,10 +290,14 @@ export class Hud {
   jump(x) {
     if (x !== undefined) this.app.renderer.scrollTo(x);
   }
+  /** Width of the small map in metres: the lanes, and the farms behind both castles. */
+  mapSpan() {
+    return (MAP.laneTiles + 4 + 2 * Math.max(2, this.view.rules.farmCols)) * TILE;
+  }
   mapJump(e) {
     const r = this.map.getBoundingClientRect();
     const k = (e.clientX - r.left) / r.width;
-    this.app.renderer.scrollTo((k - 0.5) * (MAP.laneTiles + 8) * TILE);
+    this.app.renderer.scrollTo((k - 0.5) * this.mapSpan());
   }
   scroll(dt) {
     const k = this.app.store.settings.keys;
@@ -344,7 +347,7 @@ export class Hud {
     const money = v.wheat - this.spent();
     for (const s of this.slots) {
       const left = v.rechargeLeft(s.id);
-      const k = left > 0 ? Math.min(1, left / s.card.recharge) : 0;
+      const k = left > 0 ? Math.min(1, left / (s.card.recharge * v.tune.recharge)) : 0;
       const poor = money < s.card.cost;
       if (s.k !== k) {
         s.k = k;
@@ -367,28 +370,30 @@ export class Hud {
       if (u.side !== v.side) continue;
       for (const a of u.card.abilities) if (a.type === "produce") perSecond += a.amount / a.every;
     }
+    perSecond *= v.tune.wheat;
     this.rate.textContent = `+${perSecond.toFixed(1)} /s`;
     if (this.online) this.ping.textContent = this.session.rtt ? `${Math.round(this.session.rtt)} ms` : "";
     this.hp.forEach((x, i) => {
       if (x.shown === v.castles[i]) return;
       if (x.shown > v.castles[i]) x.el.classList.remove("hurt"), void x.el.offsetWidth, x.el.classList.add("hurt");
       x.shown = v.castles[i];
-      x.fill.style.transform = `scaleX(${Math.max(0, v.castles[i] / CASTLE.hp)})`;
-      x.text.textContent = `${Math.max(0, v.castles[i]).toLocaleString("en")} / ${CASTLE.hp.toLocaleString("en")}`;
+      x.fill.style.transform = `scaleX(${Math.max(0, v.castles[i] / v.tune.castleHp)})`;
+      x.text.textContent = `${Math.max(0, v.castles[i]).toLocaleString("en")} / ${v.tune.castleHp.toLocaleString("en")}`;
     });
   }
   drawMap() {
     const g = this.map.getContext("2d");
     const W = this.map.width, H = this.map.height;
-    const span = (MAP.laneTiles + 8) * TILE;
+    const span = this.mapSpan();
+    const { lanes } = this.view.rules;
     const X = (x) => (x / span + 0.5) * W;
     const r = this.app.renderer;
-    const lane = H / MAP.lanes;
+    const lane = H / lanes;
     const own = this.view.side;
     const color = (s, a = 1) => (s === 0 ? `rgba(98,152,232,${a})` : `rgba(226,84,68,${a})`);
     g.fillStyle = "#39402a";
     g.fillRect(0, 0, W, H);
-    for (let l = 0; l < MAP.lanes; l += 2) {
+    for (let l = 0; l < lanes; l += 2) {
       g.fillStyle = "rgba(255,240,200,.05)";
       g.fillRect(0, l * lane, W, lane);
     }
@@ -404,7 +409,7 @@ export class Hud {
     g.fillRect(W / 2 - 1.5, 0, 3, H);
     for (const u of this.view.units.values()) {
       if (!u.p) continue;
-      const row = own === 0 ? u.lane : MAP.lanes - 1 - u.lane;
+      const row = own === 0 ? u.lane : lanes - 1 - u.lane;
       const y = (row + 0.5) * lane;
       g.fillStyle = color(u.side);
       if (u.kind === "offence") {
@@ -429,7 +434,7 @@ export class Hud {
     const v = this.view;
     const r = this.app.renderer;
     const now = performance.now();
-    const threat = Array.from({ length: MAP.lanes }, () => null);
+    const threat = Array.from({ length: v.rules.lanes }, () => null);
     const guarded = new Set();
     for (const u of v.units.values()) {
       if (u.side === v.side) {
@@ -514,7 +519,7 @@ export class Hud {
       ["Now defend. Put a ranger, such as the Archer, on one of the lit tiles in front of your castle.", () => n((u) => u.card.tags.includes("ranger")) >= 1],
       ["Time to attack! Pick a red-edged card and place it on your 4 front tiles, near the stream.", () => n((u) => u.kind === "offence") >= 1],
       [`Scroll to see the enemy castle: use ${keyName(k.left)} and ${keyName(k.right)}, drag the ground, or click the small map.`, () => this.app.renderer.x > 8],
-      ["Rangers can also stand on the castle wall, where nobody can hurt them. Guard all 8 lanes, then break the enemy castle. Good luck!", () => (this.lesson.done ??= v.time) && v.time - this.lesson.done > 14],
+      [`Rangers can also stand on the castle wall, where nobody can hurt them. Guard all ${v.rules.lanes} lanes, then break the enemy castle. Good luck!`, () => (this.lesson.done ??= v.time) && v.time - this.lesson.done > 14],
     ];
     const step = steps[this.lesson.step];
     if (!step) return;

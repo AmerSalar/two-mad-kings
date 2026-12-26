@@ -1,8 +1,8 @@
 // The match engine: pure rules, fixed ticks, no DOM, no Three.js, no network and no clock.
 // It never looks at a card's id. Cards are numbers plus abilities (see abilities/index.js).
-import { MAP, WALL_TILE, MIN_TILE } from "../config/map.js";
+import { MAP, WALL_TILE } from "../config/map.js";
 import { ECONOMY } from "../config/economy.js";
-import { CASTLE } from "../config/castle.js";
+import { MAX_FARM_COLS, STANDARD, tuning } from "../config/matchRules.js";
 import { SIM } from "../config/sim.js";
 import { createRng } from "./rng.js";
 import { compileHooks } from "./abilities/index.js";
@@ -17,27 +17,32 @@ const hooksOf = (card) => {
 const NONE = Object.freeze([]);
 /** Positions sit on a fine binary grid, so Blue's and Red's sums round the same way. */
 const snap = (x) => Math.round(x * 4096) / 4096;
+const MIN_TILE = WALL_TILE - MAX_FARM_COLS;
 const COLS = MAP.sideTiles - MIN_TILE;
 const slot = (lane, tile) => lane * COLS + tile - MIN_TILE;
-const perLane = () => Array.from({ length: MAP.lanes }, () => [[], []]);
+const perLane = (lanes) => Array.from({ length: lanes }, () => [[], []]);
 
 export class Match {
-  constructor({ seed = 1, decks, cards, castleHp = CASTLE.hp }) {
+  /** rules: what the host chose, see config/matchRules.js. */
+  constructor({ seed = 1, decks, cards, rules = STANDARD, castleHp = null }) {
     decks.forEach((d) => {
       const problems = deckProblems(d, cards);
       if (problems.length) throw new Error(`Invalid deck: ${problems.join(", ")}`);
     });
     this.cards = cards;
+    this.lanes = rules.lanes;
+    this.farmCols = rules.farmCols;
+    this.tune = tuning(rules);
     this.rng = createRng(seed);
     this.dt = 1 / SIM.tickRate;
     this.tick = 0;
     this.length = MAP.laneTiles;
     this.castleStop = snap(MAP.laneTiles - SIM.wallContact);
     this.units = new Map();
-    this.troops = perLane(); // [lane][side], attackers
-    this.defenders = perLane(); // [lane][side], defenders including wall rangers
+    this.troops = perLane(this.lanes); // [lane][side], attackers
+    this.defenders = perLane(this.lanes); // [lane][side], defenders including wall rangers
     this.farmers = [[], []];
-    this.grid = [new Array(MAP.lanes * COLS).fill(null), new Array(MAP.lanes * COLS).fill(null)];
+    this.grid = [new Array(this.lanes * COLS).fill(null), new Array(this.lanes * COLS).fill(null)];
     this.shots = [];
     this.pending = [];
     this.doomed = [];
@@ -49,7 +54,7 @@ export class Match {
     this.players = decks.map((deck) => ({
       deck: new Set(deck),
       wheat: start,
-      castle: castleHp,
+      castle: castleHp ?? this.tune.castleHp,
       readyAt: new Map(),
       stats: { wheat: 0, placed: 0, kills: 0, lost: 0, castleDamage: 0, spent: 0 },
     }));
@@ -82,12 +87,17 @@ export class Match {
   slowed(unit) {
     return unit.slowUntil > this.tick;
   }
+  /** How fast a unit works: only the Faster offence mode changes it. */
+  pace(unit) {
+    return unit.kind === "offence" ? this.tune.offence : 1;
+  }
   rateOf(unit) {
-    return (this.slowed(unit) ? 1 - unit.slowBy : 1) * unit.rageRate;
+    return this.pace(unit) * (this.slowed(unit) ? 1 - unit.slowBy : 1) * unit.rageRate;
   }
   speedOf(unit) {
     return (
       unit.speed *
+      this.pace(unit) *
       (this.slowed(unit) ? 1 - unit.slowBy : 1) *
       unit.rageSpeed *
       (this.buffed(unit) ? unit.auraSpeed : 1)
@@ -141,7 +151,7 @@ export class Match {
     for (const h of unit.hooks.shieldBroken) h.fn(this, unit, h.p);
   }
   startMotion(unit, kind, to, seconds) {
-    const time = seconds ?? Math.abs(to - unit.x) / Math.max(0.05, unit.speed);
+    const time = seconds ?? Math.abs(to - unit.x) / Math.max(0.05, unit.speed * this.pace(unit));
     unit.motion = { kind, from: unit.x, to, left: time, total: time };
     unit.state = kind;
     this.emit({ t: "motion", id: unit.id, kind });
@@ -219,9 +229,9 @@ export class Match {
     if (this.over) return "over";
     const player = this.players[side];
     if (typeof cardId !== "string" || !player?.deck.has(cardId)) return "card";
-    if (!Number.isInteger(lane) || lane < 0 || lane >= MAP.lanes || !zoneOf(tile)) return "tile";
+    if (!Number.isInteger(lane) || lane < 0 || lane >= this.lanes || !zoneOf(tile, this.farmCols)) return "tile";
     const card = this.cards[cardId];
-    const wrong = zoneError(card, tile);
+    const wrong = zoneError(card, tile, this.farmCols);
     if (wrong) return wrong;
     if (card.category !== "offence" && this.unitAt(side, lane, tile)) return "taken";
     if (this.rechargeLeft(side, cardId) > 0) return "recharge";
@@ -234,7 +244,7 @@ export class Match {
     const card = this.cards[cardId];
     const player = this.players[side];
     player.wheat -= card.cost;
-    player.readyAt.set(cardId, this.tick + Math.round(card.recharge / this.dt));
+    player.readyAt.set(cardId, this.tick + Math.round((card.recharge * this.tune.recharge) / this.dt));
     player.stats.placed++;
     player.stats.spent += card.cost;
     const unit = this.spawn(card, side, lane, card.category === "offence" ? null : tile, tileX(side, tile));
@@ -242,7 +252,7 @@ export class Match {
   }
   shovelError(side, lane, tile) {
     if (this.over) return "over";
-    if (!Number.isInteger(lane) || lane < 0 || lane >= MAP.lanes || !zoneOf(tile)) return "tile";
+    if (!Number.isInteger(lane) || lane < 0 || lane >= this.lanes || !zoneOf(tile, this.farmCols)) return "tile";
     const unit = this.unitAt(side, lane, tile);
     return unit && unit.kind === "defence" ? null : "empty";
   }
@@ -262,7 +272,7 @@ export class Match {
     for (const u of this.units.values()) {
       if (u.alive && u.hooks.tick.length) for (const h of u.hooks.tick) if (u.alive) h.fn(this, u, h.p);
     }
-    for (let lane = 0; lane < MAP.lanes; lane++) {
+    for (let lane = 0; lane < this.lanes; lane++) {
       for (let side = 0; side < 2; side++) for (const u of this.troops[lane][side]) if (u.alive) this.stepTroop(u);
       for (let side = 0; side < 2; side++) {
         for (const u of this.defenders[lane][side]) if (u.alive && u.card.attack) this.stepDefender(u);
@@ -282,7 +292,7 @@ export class Match {
   sweep() {
     this.dirty = false;
     const alive = (u) => u.alive;
-    for (let lane = 0; lane < MAP.lanes; lane++) {
+    for (let lane = 0; lane < this.lanes; lane++) {
       for (let side = 0; side < 2; side++) {
         this.troops[lane][side] = this.troops[lane][side].filter(alive);
         this.defenders[lane][side] = this.defenders[lane][side].filter(alive);
@@ -403,7 +413,7 @@ export class Match {
     u.burstCd = 0.12;
     for (const dl of a.lanes ?? [0]) {
       const lane = u.lane + dl;
-      if (lane < 0 || lane >= MAP.lanes) continue;
+      if (lane < 0 || lane >= this.lanes) continue;
       const shot = {
         id: this.nextShot++,
         side: u.side,

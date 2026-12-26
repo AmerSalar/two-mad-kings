@@ -367,9 +367,9 @@ export class Effects {
     this.marks.push({ x, z, r, at: now });
   }
   // ---- floating "+10" ----
-  makeFloats() {
-    this.floatTex = canvasTexture(256, 128, (g) => {
-      // three rows are not needed: farmers all give the same amount, read from the card
+  /** The "+10" above a farmer. All farmers of a match give the same amount. */
+  floatPicture(amount) {
+    return canvasTexture(256, 128, (g) => {
       g.font = "bold 74px Georgia, 'Times New Roman', serif";
       g.textAlign = "left";
       g.textBaseline = "middle";
@@ -377,13 +377,22 @@ export class Effects {
       g.lineJoin = "round";
       g.strokeStyle = "rgba(28,20,8,.9)";
       g.fillStyle = "#f3d27a";
-      const text = `+${Effects.harvest}`;
+      const text = `+${amount}`;
       g.strokeText(text, 84, 68);
       g.fillText(text, 84, 68);
       drawWheat(g, 44, 66, 46);
     });
+  }
+  setHarvest(amount) {
+    if (this.harvest === amount) return;
+    this.harvest = amount;
+    this.floatMap.value?.dispose();
+    this.floatMap.value = this.floatPicture(amount);
+  }
+  makeFloats() {
+    this.floatMap = { value: null };
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uMap: { value: this.floatTex } },
+      uniforms: { uMap: this.floatMap },
       transparent: true,
       depthTest: false,
       depthWrite: false,
@@ -428,7 +437,6 @@ export class Effects {
     this.smoke.material.uniforms.uScale.value = this.fire.material.uniforms.uScale.value = pixels;
   }
 }
-Effects.harvest = 10;
 const rnd = (s) => (Math.random() - 0.5) * 2 * s;
 
 /** A small ear of wheat, also used by the interface. */

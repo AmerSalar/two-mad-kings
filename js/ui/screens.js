@@ -2,6 +2,7 @@
 import { TAGLINE, TITLE, GAME_VERSION } from "../config/title.js";
 import { DECK } from "../config/economy.js";
 import { MAP } from "../config/map.js";
+import { FARM_CHOICES, LANE_CHOICES, MODES, STANDARD, cleanRules, describeRules } from "../config/matchRules.js";
 import { NETWORK } from "../config/network.js";
 import { CARDS, CARD_LIST, CARD_VERSION } from "../data/cards.js";
 import { cleanCode } from "../net/protocol.js";
@@ -52,6 +53,37 @@ const nameField = (app) => h("label", { class: "field" }, "Your name", h("input"
   oninput: (e) => { app.store.settings.name = e.target.value.slice(0, 18); app.store.saveSettings(); },
 }));
 
+/** The match rules: lanes, wheat columns and game modes. The choice is remembered for next time. */
+function rulesPicker(app, onchange) {
+  const store = app.store;
+  const el = h("div", { class: "rules" });
+  const set = (change) => {
+    store.settings.rules = cleanRules({ ...store.settings.rules, ...change });
+    store.saveSettings();
+    app.sound.ui("click");
+    draw();
+    onchange?.(store.settings.rules);
+  };
+  const row = (label, key, choices) => {
+    const now = store.settings.rules[key];
+    return h("div", { class: "rule" }, h("span", {}, label), h("div", { class: "segments", role: "radiogroup", "aria-label": label },
+      choices.map((n) => h("button", { type: "button", role: "radio", "aria-checked": String(n === now), class: n === now ? "on" : "", "data-focus": `${key}${n}`, onclick: () => n !== now && set({ [key]: n }) }, n))));
+  };
+  const draw = () => {
+    const { modes } = store.settings.rules;
+    const focus = el.contains(document.activeElement) ? document.activeElement.dataset.focus : null; // for the keyboard
+    el.replaceChildren(
+      h("div", { class: "rule-sizes" }, row("Lanes", "lanes", LANE_CHOICES), row("Wheat columns", "farmCols", FARM_CHOICES),
+        btn("Standard rules", () => set(STANDARD), "small quiet")),
+      h("div", { class: "modes" }, Object.entries(MODES).map(([id, m]) => h("label", { class: "check", title: m.text },
+        h("input", { type: "checkbox", checked: modes.includes(id), "data-focus": id, onchange: (e) => set({ modes: e.target.checked ? [...modes, id] : modes.filter((x) => x !== id) }) }),
+        h("span", {}, m.name, h("small", {}, m.text))))));
+    if (focus) el.querySelector(`[data-focus="${focus}"]`)?.focus();
+  };
+  draw();
+  return el;
+}
+
 export function practice(app) {
   let level = app.store.settings.taught ? "normal" : "easy";
   const levels = h("div", { class: "segments", role: "radiogroup", "aria-label": "Difficulty" });
@@ -62,7 +94,7 @@ export function practice(app) {
   const check = () => (go.disabled = app.store.problems(app.store.current()).length > 0);
   const decks = deckPicker(app, check);
   check();
-  return panel("Practice", "wide", h("p", { class: "lead" }, "The bot pays the same costs and follows the same rules as you."), levels, h("label", { class: "check" }, lesson, "Guide me through my first match"), h("h3", {}, "Your deck"), decks, h("div", { class: "actions" }, back(app), go));
+  return panel("Practice", "wide", h("p", { class: "lead" }, "The bot pays the same costs and follows the same rules as you."), levels, h("label", { class: "check" }, lesson, "Guide me through my first match"), h("h3", {}, "Match rules"), rulesPicker(app), h("h3", {}, "Your deck"), decks, h("div", { class: "actions" }, back(app), go));
 }
 
 /** Host and Join share this waiting room. room: { code, session, isHost } */
@@ -81,6 +113,8 @@ export function lobby(app, room) {
   });
   const mark = (who, on, side) => h("div", { class: `seat ${side}` }, h("b", {}, who), h("small", {}, on));
   const seats = h("div", { class: "seats" });
+  // the host chooses the rules, the guest sees them
+  const rules = isHost ? rulesPicker(app, (r) => session.setRules(r)) : h("p", { class: "rules-seen", role: "status" });
   let state = { me: false, other: false, present: !isHost };
   const draw = () => {
     readyBtn.textContent = ready ? "Not ready" : "Ready";
@@ -95,10 +129,15 @@ export function lobby(app, room) {
       setTimeout(() => (e.target.textContent = "Copy"), 1500);
     }, "small")),
     isHost && h("p", { class: "lead" }, "Send this code to your friend. Your computer runs the match, so keep this page open."),
-    seats, status, h("h3", {}, "Your deck"), decks, h("div", { class: "actions" }, btn("Leave", () => app.leave(), "quiet"), readyBtn));
+    seats, status, h("h3", {}, isHost ? "Match rules" : "Match rules, chosen by the host"), rules, h("h3", {}, "Your deck"), decks, h("div", { class: "actions" }, btn("Leave", () => app.leave(), "quiet"), readyBtn));
   el.update = (s) => {
     state = { ...state, ...s };
     if (s.me !== undefined) ready = s.me;
+    if (!isHost && s.rules) {
+      const text = describeRules(s.rules);
+      if (rules.textContent && rules.textContent !== text) app.notice("The host changed the match rules.");
+      if (rules.textContent !== text) rules.replaceChildren(text);
+    }
     if (!state.present) ready = false;
     status.textContent = !state.present ? "Waiting for your friend to join..." : state.other && !ready ? "Your opponent is ready." : ready && !state.other ? "Waiting for your opponent to be ready..." : "Choose a deck, then press Ready.";
     draw();
@@ -248,12 +287,13 @@ export function howTo(app) {
   const k = app.store.settings.keys;
   const step = (title, text, art) => h("article", {}, art, h("div", {}, h("h3", {}, title), h("p", {}, text)));
   return panel("How to play", "wide", h("div", { class: "scroll how" },
-    step("Win by breaking the castle", `Two kings, ${MAP.lanes} lanes. Bring the enemy castle to 0 HP before yours falls.`, pic("battering-ram")),
+    step("Win by breaking the castle", `Two kings, ${MAP.lanes} lanes, or fewer if the host wants. Bring the enemy castle to 0 HP before yours falls.`, pic("battering-ram")),
     step("Grow wheat", `Farmers go behind your castle. Each one brings in ${p.amount} wheat every ${p.every} seconds by itself. You start with enough wheat for exactly one.`, pic("farmer")),
     step("Hold your lanes", `Defenders stand on your ${MAP.defenceTiles} defence tiles and never move. Rangers shoot forward along their lane. Shield Bearers hold attackers back.`, pic("archer", "shield-bearer")),
     step("Man the wall", "Any ranger can stand on the castle wall, one per lane. Nobody can kill them there, but they reach less of the lane.", pic("longbowman")),
     step("Attack", `Attackers go on your ${MAP.offenceTiles} front tiles and march at once. They fight whatever they meet, then hit the castle wall until they die or it falls.`, pic("militia", "ironclad")),
     step("Counter your enemy", "Lobbed stones go over shields. Caltrops wreck War Wagons. Tower Guards cannot be vaulted or climbed. The card library explains every card.", pic("slinger", "caltrop-engineer", "tower-guard")),
+    step("Change the rules", `The host can choose ${LANE_CHOICES.join(", ")} lanes and ${FARM_CHOICES.join(", ")} wheat columns, and switch on game modes: ${Object.values(MODES).map((m) => m.name).join(", ")}. The cards are balanced for the standard rules.`, pic("standard-bearer")),
     h("article", { class: "keys" }, h("div", {}, h("h3", {}, "Controls"), h("dl", { class: "facts" }, [
       ["Pick a card", `Click it, or press ${keyName(k.slots[0])} to ${keyName(k.slots[11])}, and ${keyName(k.farmer)} for the Farmer`], ["Place it", "Click a lit tile, or drag the card there"], ["Place again", "Hold Shift while you click"], ["Cancel", "Right-click or Esc"],
       ["Shovel", `${keyName(k.shovel)}: removes one of your defenders, with no refund`], ["Look around", `${keyName(k.left)} and ${keyName(k.right)}, arrow keys, screen edges, drag, or the small map`], ["Zoom", "Mouse wheel"], ["Last alert", keyName(k.alert)], ["Your castle", keyName(k.home)],

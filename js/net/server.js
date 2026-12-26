@@ -1,6 +1,6 @@
 // The authoritative match. Runs in the host's worker, in practice and in tests.
 // Each player is told only what they may know: never the other's deck, wheat or recharges.
-import { MAP } from "../config/map.js";
+import { STANDARD } from "../config/matchRules.js";
 import { NETWORK } from "../config/network.js";
 import { SIM } from "../config/sim.js";
 import { Match } from "../engine/match.js";
@@ -15,11 +15,11 @@ export class MatchServer {
    * send(side, message) and sendSnapshot(side, buffer) deliver to one player.
    * bot: { side, level, style } adds a computer player; a list adds several.
    */
-  constructor({ seed, decks, send, sendSnapshot, bot = null, snapshotHz = [20, NETWORK.snapshotHz] }) {
-    this.match = new Match({ seed, decks, cards: CARDS });
+  constructor({ seed, decks, send, sendSnapshot, rules = STANDARD, bot = null, snapshotHz = [20, NETWORK.snapshotHz] }) {
+    this.match = new Match({ seed, decks, cards: CARDS, rules });
     this.send = send;
     this.sendSnapshot = sendSnapshot;
-    this.bots = (Array.isArray(bot) ? bot : bot ? [bot] : []).map((b) => new Bot({ ...b, seed }));
+    this.bots = (Array.isArray(bot) ? bot : bot ? [bot] : []).map((b) => new Bot({ ...b, seed, rules }));
     this.queue = [];
     this.delay = [0, 0]; // extra ticks before a player's commands run
     this.lastSeq = [0, 0];
@@ -143,7 +143,7 @@ export class MatchServer {
   snapshot(side) {
     const m = this.match;
     const refresh = Math.floor(m.tick / this.every[side]) % 10;
-    for (let lane = 0; lane < MAP.lanes; lane++) {
+    for (let lane = 0; lane < m.lanes; lane++) {
       const rows = [];
       for (const s of [0, 1]) {
         for (const u of m.troops[lane][s]) rows.push({ id: u.id, x: u.x, hp: u.hp, shield: u.shield, flags: unitFlags(m, u) });

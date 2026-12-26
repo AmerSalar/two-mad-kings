@@ -1,4 +1,5 @@
 // Settings and saved decks, kept in this browser. Works (without saving) if storage is blocked.
+import { cleanRules } from "../config/matchRules.js";
 import { CARDS } from "../data/cards.js";
 import { READY_DECKS } from "../data/decks.js";
 import { deckProblems, repairDeck } from "../engine/rules.js";
@@ -62,6 +63,7 @@ export class Store {
     this.settings.name = this.settings.name.slice(0, 18);
     if (s.reducedMotion === undefined) this.settings.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.settings.keys = cleanKeys(s.keys);
+    this.settings.rules = cleanRules(s.rules); // the match rules chosen last
     // Decks saved with an older version may hold cards that no longer exist: keep what is left.
     const decks = load("decks");
     this.decks = (Array.isArray(decks) ? decks : [])

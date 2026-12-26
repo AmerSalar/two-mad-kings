@@ -224,7 +224,7 @@ export class UnitRenderer {
       loop = false;
     } else if (u.kind === "offence") {
       if (striking) {
-        const every = (u.state === "castle" ? attack.castleEvery ?? attack.every : attack.every) / (u.flags & FLAG.enraged ? 2 : 1) / (u.flags & FLAG.slowed ? 0.6 : 1);
+        const every = (u.state === "castle" ? attack.castleEvery ?? attack.every : attack.every) / (u.flags & FLAG.enraged ? 2 : 1) / (u.flags & FLAG.slowed ? 0.6 : 1) / (this.tune?.offence ?? 1);
         if (!r.striking) {
           r.striking = true;
           r.phase = 0.6;
@@ -288,6 +288,7 @@ export class UnitRenderer {
     const out = [0, 0, 0];
     for (const k of this.kinds.values()) k.count = 0;
     if (view) {
+      this.tune = view.tune; // the numbers of the game modes
       const tick = view.drawTick();
       for (const u of view.units.values()) {
         const kind = this.kinds.get(u.card.id);

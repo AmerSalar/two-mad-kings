@@ -1,24 +1,25 @@
 // Puts the 3D picture together: scene, light, camera, quality and what each game event looks like.
 import * as THREE from "three";
 import { MAP, WALL_TILE } from "../config/map.js";
+import { STANDARD } from "../config/matchRules.js";
 import { AUTO_SCALE, QUALITY } from "../config/quality.js";
+import { CASTLE } from "../config/castle.js";
 import { SIM } from "../config/sim.js";
 import { FLAG } from "../net/protocol.js";
 import { CARDS, CARD_LIST } from "../data/cards.js";
 import { zoneError, shownTiles } from "../engine/rules.js";
-import { CASTLE_SPOTS, Castles } from "./castle.js";
+import { CASTLE_FRONT, Castles } from "./castle.js";
 import { Effects } from "./effects.js";
 import { FARM_SHIFT, LANE, Layout, TILE, WALL_TOP, VISIBLE_TILES } from "./layout.js";
 import { materialArray } from "./textures.js";
 import { UnitRenderer } from "./units.js";
-import { World } from "./world.js";
+import { World, plot } from "./world.js";
 
 const PITCH = (50 * Math.PI) / 180;
 const FOV = 24;
 const HALF = (MAP.laneTiles / 2) * TILE;
 const farmCard = CARD_LIST.find((c) => c.category === "economy");
 const harvest = farmCard.abilities.find((a) => a.type === "produce");
-Effects.harvest = harvest.amount;
 
 export class GameRenderer {
   constructor(canvas, settings) {
@@ -33,8 +34,8 @@ export class GameRenderer {
     this.layout = new Layout(0);
     this.quality = QUALITY[settings.quality] ?? QUALITY.medium;
     this.layers = materialArray();
-    this.world = new World(this.scene, this.layers, this.quality);
-    this.castles = new Castles(this.scene, this.layers, this.quality.detail === "low");
+    this.fields = new Map(); // battlefields already built, by size
+    this.setField(STANDARD);
     this.units = new UnitRenderer(this.scene, this.layers);
     this.effects = new Effects(this.scene, this.quality);
     this.units.onSwing = (u, x) => this.swing(u, x);
@@ -57,6 +58,35 @@ export class GameRenderer {
     this.setQuality(settings.quality);
     this.castles.setView(0);
     addEventListener("resize", () => this.resize());
+  }
+
+  /**
+   * Shows the battlefield for these rules. Building one takes a moment, so the standard field
+   * (also used behind the menus) and the last other one are kept.
+   */
+  setField(rules) {
+    const key = `${rules.lanes}x${rules.farmCols}`;
+    if (this.fieldKey === key) return;
+    let f = this.fields.get(key);
+    if (!f) {
+      for (const [k, old] of this.fields) {
+        if (k === `${STANDARD.lanes}x${STANDARD.farmCols}`) continue;
+        this.scene.remove(old.group);
+        old.world.dispose();
+        old.castles.dispose();
+        this.fields.delete(k);
+      }
+      const land = new THREE.Group();
+      const group = new THREE.Group().add(land);
+      f = { group, world: new World(land, this.layers, this.quality, rules), castles: new Castles(group, this.layers, this.quality.detail === "low", rules) };
+      this.fields.set(key, f);
+      this.scene.add(group);
+    }
+    for (const o of this.fields.values()) o.group.visible = o === f;
+    this.fieldKey = key;
+    this.world = f.world;
+    this.castles = f.castles;
+    if (this.world.grass.count !== this.quality.grass) this.world.makeGrass(this.quality.grass);
   }
 
   lights() {
@@ -96,17 +126,17 @@ export class GameRenderer {
     this.fit();
     this.effects.setScale((h * ratio) / (2 * Math.tan((FOV * Math.PI) / 360)));
   }
-  /** Moves the camera back until all 8 lanes and enough tiles fit. */
+  /** Moves the camera back until all lanes and enough tiles fit. Fewer lanes: a little closer. */
   fit() {
     const t = Math.tan((FOV * Math.PI) / 360);
     const wide = (VISIBLE_TILES * TILE) / 2 / (t * this.camera.aspect);
     const high = 13.4 / (2 * t) / 0.7; // lanes must fit between the card bar and the bottom edge
-    this.distance = Math.max(high, Math.min(wide, high * 1.35)) / this.zoom;
+    this.distance = (Math.max(high, Math.min(wide, high * 1.35)) * (0.52 + 0.06 * this.layout.lanes)) / this.zoom;
     this.halfWidth = this.distance * t * this.camera.aspect;
     this.camera.updateProjectionMatrix();
   }
   limits() {
-    const edge = HALF + 9.5;
+    const edge = HALF + 9.5 + Math.max(0, this.layout.farmCols - 2) * TILE;
     const room = Math.max(0, edge - this.halfWidth * 0.93);
     return [-room, room];
   }
@@ -130,9 +160,14 @@ export class GameRenderer {
     this.view = view;
     this.units.reset();
     this.effects.reset();
+    const rules = view?.rules ?? STANDARD;
+    this.setField(rules);
     this.castles.reset();
+    this.castles.maxHp = view?.tune.castleHp ?? CASTLE.hp;
     this.lastHarvest.clear();
-    this.layout = new Layout(view?.side ?? 0);
+    this.layout = new Layout(view?.side ?? 0, rules);
+    this.fit();
+    this.effects.setHarvest(harvest.amount * (view?.tune.wheat ?? 1));
     this.castles.setView(this.layout.side);
     if (view) this.unsubscribe = view.on((e) => this.event(e));
   }
@@ -196,7 +231,7 @@ export class GameRenderer {
         const x = (e.side === this.layout.side ? -1 : 1) * (HALF - 0.1);
         fx.chips(x, 0.8, (Math.random() - 0.5) * 6, 3, 0.55, 0.5, 0.42);
         if (stage > before) {
-          for (let i = 0; i < 8; i++) fx.dust(x + (Math.random() - 0.5) * 2, 1.4, (Math.random() - 0.5) * 16, 4, 1.8);
+          for (let i = 0; i < 8; i++) fx.dust(x + (Math.random() - 0.5) * 2, 1.4, (Math.random() - 0.5) * 1.82 * this.castles.half, 4, 1.8);
           this.play(stage >= 4 ? "collapse" : "crumble", x);
           fx.shake = Math.max(fx.shake, 0.35);
         }
@@ -278,8 +313,8 @@ export class GameRenderer {
       return { x: o.x + d.x * t, z: o.z + d.z * t };
     };
     const laneAt = (z) => {
-      const l = Math.floor(z / LANE + MAP.lanes / 2);
-      return l >= 0 && l < MAP.lanes ? (this.layout.side === 0 ? l : MAP.lanes - 1 - l) : null;
+      const l = Math.floor(z / LANE + this.layout.lanes / 2);
+      return l >= 0 && l < this.layout.lanes ? (this.layout.side === 0 ? l : this.layout.lanes - 1 - l) : null;
     };
     const top = at(WALL_TOP);
     for (const own of [true, false]) {
@@ -296,7 +331,7 @@ export class GameRenderer {
     const side = own ? this.layout.side : 1 - this.layout.side;
     if (v >= 0) return { side, lane, tile: Math.min(MAP.sideTiles - 1, Math.floor(v)) };
     const col = Math.floor(-(v + 1 + FARM_SHIFT));
-    return col >= 0 && col < MAP.farmCols ? { side, lane, tile: -2 - col } : null;
+    return col >= 0 && col < this.layout.farmCols ? { side, lane, tile: -2 - col } : null;
   }
   /** Screen height (pixels) of the middle of a lane. */
   screenY(lane) {
@@ -332,14 +367,14 @@ export class GameRenderer {
     let ghost = null;
     if (pl?.mode === "card") {
       const card = CARDS[pl.card];
-      for (const [lane, tile] of shownTiles(card, pl.taken)) add(lane, tile, 0.93, 0.85, 0.58, 0.5);
-      if (pl.tile && pl.tile.side === side && !zoneError(card, pl.tile.tile)) {
+      for (const [lane, tile] of shownTiles(card, pl.taken, this.layout)) add(lane, tile, 0.93, 0.85, 0.58, 0.5);
+      if (pl.tile && pl.tile.side === side && !zoneError(card, pl.tile.tile, this.layout.farmCols)) {
         const { lane, tile } = pl.tile;
         add(lane, tile, pl.ok ? 0.45 : 0.95, pl.ok ? 0.95 : 0.25, pl.ok ? 0.35 : 0.15, 1, 0.98);
         const range = card.attack?.shot && card.category === "defence" ? card.attack.range : 0;
         if (range) {
           for (const dl of card.attack.lanes ?? [0]) {
-            if (lane + dl < 0 || lane + dl >= MAP.lanes) continue;
+            if (lane + dl < 0 || lane + dl >= this.layout.lanes) continue;
             const a = this.layout.tile(side, lane, tile);
             const end = Math.min(HALF, a.x + (range + 0.5) * TILE);
             const start = tile === WALL_TILE ? -HALF : a.x + TILE / 2;
@@ -387,8 +422,8 @@ export class GameRenderer {
       for (const u of this.view.units.values()) {
         if (u.kind !== "economy") continue;
         const own = u.side === this.layout.side;
-        const row = this.layout.side === 0 ? u.lane : MAP.lanes - 1 - u.lane;
-        const index = (own ? 0 : 16) + (-2 - u.tile) * 8 + row;
+        const row = this.layout.side === 0 ? u.lane : this.layout.lanes - 1 - u.lane;
+        const index = plot(own ? 0 : 1, -2 - u.tile, row);
         seen.add(index);
         // own farmers cut in step with the wheat that arrives; the enemy's on their own time
         const last = this.lastHarvest.get(u.id);
@@ -397,7 +432,7 @@ export class GameRenderer {
         this.world.setFarm(index, 1, since / (harvest.every * 0.8));
       }
     }
-    for (let i = 0; i < 32; i++) if (!seen.has(i)) this.world.setFarm(i, this.view ? 0.32 : 0.95, 9);
+    for (let i = 0; i < this.world.plots; i++) if (!seen.has(i)) this.world.setFarm(i, this.view ? 0.32 : 0.95, 9);
   }
   ambience(dt) {
     // smoke from burning castles, dust under hooves and wheels, moving earth above tunnels
@@ -411,10 +446,11 @@ export class GameRenderer {
       if (level >= 2 && s.fall < 0) {
         const spots = level === 2 ? 2 : 4;
         const i = Math.floor(Math.random() * spots);
-        fx.smokeColumn(sx * (CASTLE_SPOTS.front - [7.6, 1.1, 9.6, 1.2][i]), [5.6, 4.4, 4.8, 1.6][i], [-7.2, -9.6, -3, 4][i], 0.7, true);
+        const [back, y, z] = this.castles.smoke[i];
+        fx.smokeColumn(sx * (CASTLE_FRONT - back), y, z, 0.7, true);
       }
       if (s.fall >= 0 && s.fall < 1) {
-        for (let i = 0; i < 3; i++) fx.dust(sx * (CASTLE_SPOTS.front - Math.random() * 11), 0.8, (Math.random() - 0.5) * 20, 3, 3);
+        for (let i = 0; i < 3; i++) fx.dust(sx * (CASTLE_FRONT - Math.random() * 11), 0.8, (Math.random() - 0.5) * 2.27 * this.castles.half, 3, 3);
         fx.shake = Math.max(fx.shake, 0.25);
       }
     }

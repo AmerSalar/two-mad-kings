@@ -1,7 +1,7 @@
 // What one player can see. Fed by messages from the match server (local or remote), and read
 // by the renderer, the interface and the sounds. It holds no rules.
 import { MAP } from "../config/map.js";
-import { CASTLE } from "../config/castle.js";
+import { STANDARD, tuning } from "../config/matchRules.js";
 import { SIM } from "../config/sim.js";
 import { CARDS, CARD_LIST } from "../data/cards.js";
 import { AMMO, FLAG, STATES, decodeSnapshot } from "./protocol.js";
@@ -9,9 +9,12 @@ import { AMMO, FLAG, STATES, decodeSnapshot } from "./protocol.js";
 const num = (n, lo, hi) => typeof n === "number" && n >= lo && n <= hi;
 
 export class ClientView {
-  constructor({ side, deck, delayMs = 100, now = () => performance.now() }) {
+  /** rules: what the host chose, already checked with cleanRules. */
+  constructor({ side, deck, rules = STANDARD, delayMs = 100, now = () => performance.now() }) {
     this.side = side;
     this.deck = deck;
+    this.rules = rules;
+    this.tune = tuning(rules);
     this.now = now;
     this.delayTicks = (delayMs / 1000) * SIM.tickRate;
     this.listeners = new Set();
@@ -20,7 +23,7 @@ export class ClientView {
   reset() {
     this.units = new Map();
     this.shots = new Map();
-    this.castles = [CASTLE.hp, CASTLE.hp];
+    this.castles = [this.tune.castleHp, this.tune.castleHp];
     this.wheat = 0;
     this.readyAt = new Map();
     this.tick = 0;
@@ -103,7 +106,7 @@ export class ClientView {
     const [, id, side, cardNo, lane, tile, x, hp, shield, flags, parent, age] = r;
     const card = CARD_LIST[cardNo];
     if (!card || !num(id, 0, 65535) || (side !== 0 && side !== 1) || !num(x, -4, MAP.laneTiles + 4)) return;
-    if (!Number.isInteger(lane) || !num(lane, 0, MAP.lanes - 1) || !num(hp, 0, 65535) || !num(shield, 0, 65535)) return;
+    if (!Number.isInteger(lane) || !num(lane, 0, this.rules.lanes - 1) || !num(hp, 0, 65535) || !num(shield, 0, 65535)) return;
     const unit = {
       id, side, card, kind: card.category, lane, tile: tile === 99 ? null : tile, wall: tile === -1,
       x0: x, x1: x, t0: tick, t1: tick, hp, maxHp: card.hp, shield, maxShield: 0,
@@ -128,7 +131,7 @@ export class ClientView {
         return this.emit({ t: "die", unit: u, cause: String(r[2]) });
       case "p": {
         const [, id, side, ammo, fromLane, lane, x, aim, left, by] = r;
-        if (!AMMO[ammo] || !num(x, -4, 36) || !num(left, 0, 60) || !num(lane, 0, 7) || !num(fromLane, 0, 7)) return;
+        if (!AMMO[ammo] || !num(x, -4, 36) || !num(left, 0, 60) || !num(lane, 0, this.rules.lanes - 1) || !num(fromLane, 0, this.rules.lanes - 1)) return;
         const shot = { id, side, ammo: AMMO[ammo], fromLane, lane, x, aim: num(aim, -4, 36) ? aim : null, left, by, tick, lit: false };
         this.shots.set(id, shot);
         return this.emit({ t: "shot", shot, unit: this.units.get(by) });
@@ -145,7 +148,7 @@ export class ClientView {
         return;
       }
       case "B":
-        if (num(r[2], -4, 36) && num(r[3], 0, 7) && num(r[4], 0, 10)) this.emit({ t: "blast", kind: String(r[1]), x: r[2], lane: r[3], radius: r[4] });
+        if (num(r[2], -4, 36) && num(r[3], 0, this.rules.lanes - 1) && num(r[4], 0, 10)) this.emit({ t: "blast", kind: String(r[1]), x: r[2], lane: r[3], radius: r[4] });
         return;
       case "c":
         if ((r[1] === 0 || r[1] === 1) && num(r[2], 0, 1e7)) {

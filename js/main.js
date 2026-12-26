@@ -191,7 +191,7 @@ class App {
   }
   newPractice() {
     const deck = this.store.current().cards;
-    this.wire(new PracticeSession({ makeWorker, deck, botDeck: pick(READY_DECKS).cards, level: this.level, style: this.level === "easy" ? "economy" : pick(Object.keys(STYLES)) }));
+    this.wire(new PracticeSession({ makeWorker, deck, rules: this.store.settings.rules, botDeck: pick(READY_DECKS).cards, level: this.level, style: this.level === "easy" ? "economy" : pick(Object.keys(STYLES)) }));
     this.session.start();
   }
   host() {
@@ -203,7 +203,7 @@ class App {
   async openRoom() {
     this.endSession();
     this.show(screens.waiting(this, "Opening your room..."));
-    const session = new HostSession({ name: this.store.settings.name, makeWorker });
+    const session = new HostSession({ name: this.store.settings.name, makeWorker, rules: this.store.settings.rules });
     this.wire(session);
     try {
       const room = await openRoom((link) => session.accept(link));
@@ -280,7 +280,7 @@ class App {
         this.fail("lost");
       }));
   }
-  begin({ side, deck }) {
+  begin({ side, deck, rules }) {
     this.demo = null;
     this.lobby = null;
     this.closeOver();
@@ -290,7 +290,7 @@ class App {
       const me = this.store.settings.name || "You";
       this.names = side === 0 ? [me, this.session.peerName] : [this.session.peerName, me];
     }
-    this.view = new ClientView({ side, deck, delayMs: side === 1 ? NETWORK.interpolationMs : 75 });
+    this.view = new ClientView({ side, deck, rules, delayMs: side === 1 ? NETWORK.interpolationMs : 75 });
     this.renderer.setView(this.view);
     this.renderer.home();
     this.renderer.x = this.renderer.goalX;

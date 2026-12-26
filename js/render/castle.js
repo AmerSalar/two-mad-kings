@@ -18,12 +18,22 @@ const ROOF = { m: "roof", c: [0.85, 0.85, 0.85], team: 1, scale: 0.55 };
 const CLOTH = { m: "wool", c: [1.05, 1.05, 1.05], team: 1 };
 const HOLE = { m: "plain", c: rgb(0x14110d) };
 
-const HALF = (MAP.lanes * LANE) / 2;
 const FRONT = (-MAP.laneTiles / 2) * TILE; // outer face of the left castle's wall
 const DEPTH = TILE * 0.98;
+// Where the keep, its towers, the hut and the barrels stand (Z) behind a wall of so many lanes.
+const YARD = {
+  8: { tower: -7.4, keep: -3.6, deep: 6, tower2: 0.2, hut: 5.2, barrels: 7.2 },
+  6: { tower: -5.2, keep: -1.9, deep: 5, tower2: 1.4, hut: 4.0, barrels: 5.7 },
+  4: { tower: -3.2, keep: -0.8, deep: 3.6, tower2: 1.6, hut: null, barrels: 3.0 },
+};
+/** The third farm column needs room: the keep then stands further back. */
+const yardShift = (farmCols) => Math.max(0, farmCols - 2) * TILE;
 
 /** Builds the left-hand castle. The right-hand one is the same, turned round and mirrored in Z. */
-function buildCastle(low) {
+function buildCastle(low, { lanes, farmCols }) {
+  const HALF = (lanes * LANE) / 2;
+  const yard = YARD[lanes];
+  const shift = yardShift(farmCols);
   const b = new MeshBuilder(low);
   const rng = createRng(77);
   const vary = (m) => ({ ...m, c: m.c.map((v) => v * (0.88 + rng.next() * 0.2)) });
@@ -31,7 +41,7 @@ function buildCastle(low) {
   const mid = FRONT - DEPTH / 2;
 
   // the wall, one stretch per lane, in courses
-  for (let l = 0; l < MAP.lanes; l++) {
+  for (let l = 0; l < lanes; l++) {
     const z = (l + 0.5) * LANE - HALF;
     for (let i = 0; i < 2; i++) {
       const zz = z + (i - 0.5) * LANE * 0.5;
@@ -47,7 +57,7 @@ function buildCastle(low) {
     }
     block(STONE, FRONT - 0.16, WALL_TOP + 0.06, z, 0.26, 0.14, LANE);
     // a buttress between lanes
-    if (l > 0 && l !== MAP.lanes / 2) block(DARK, FRONT + 0.1, WALL_TOP * 0.42, z - LANE / 2, 0.34, WALL_TOP * 0.85, 0.34, { taper: 0.6 });
+    if (l > 0 && l !== lanes / 2) block(DARK, FRONT + 0.1, WALL_TOP * 0.42, z - LANE / 2, 0.34, WALL_TOP * 0.85, 0.34, { taper: 0.6 });
   }
   // the gate in the middle
   for (const s of [1, -1]) {
@@ -59,7 +69,7 @@ function buildCastle(low) {
   for (let i = 0; i < 3; i++) block(IRON, FRONT + 0.055, 0.25 + i * 0.33, 0, 0.05, 0.05, 1.05);
   block(DARK, FRONT + 0.05, 1.2, 0, 0.2, 0.22, 1.3);
   // banners hanging on the outer face
-  for (const z of [-3, -1.5, 1.5, 3].map((k) => k * LANE)) {
+  for (const z of [-3, -1.5, 1.5, 3].filter((k) => Math.abs(k) < lanes / 2).map((k) => k * LANE)) {
     b.piece(FRONT + 0.1, 0.8, z, () => b.at(FRONT + 0.05, 0.72, z, 0, Math.PI / 2).plate(CLOTH, [[-0.24, 0.55], [-0.24, -0.4], [0, -0.58], [0.24, -0.4], [0.24, 0.55]], 0.03).end());
   }
 
@@ -97,7 +107,7 @@ function buildCastle(low) {
   tower(FRONT - DEPTH * 0.55, HALF + 0.95, 1.05, 1.55, { roof: false });
 
   // the keep, behind the farm
-  const kx = FRONT - 9.6;
+  const kx = FRONT - 9.6 - shift;
   const keep = (x, z, w, h, d, roofH) => {
     const n = Math.round(h / 1.2);
     for (let i = 0; i < n; i++) for (const s of [-1, 1]) block(i % 2 ? PALE : STONE, x, (i + 0.5) * (h / n), z + (s * d) / 4, w, h / n, d / 2, { shadeLow: i ? 0.92 : 0.6 });
@@ -117,20 +127,20 @@ function buildCastle(low) {
       });
     }
   };
-  keep(kx, -3.6, 4.4, 4.6, 6, 2.0);
-  tower(kx + 2.1, -7.4, 1.2, 5.6, { roofH: 2.3 });
-  tower(kx + 2.1, 0.2, 1.1, 4.6, { roofH: 2.0 });
+  keep(kx, yard.keep, 4.4, 4.6, yard.deep, 2.0);
+  tower(kx + 2.1, yard.tower, 1.2, 5.6, { roofH: 2.3 });
+  tower(kx + 2.1, yard.tower2, 1.1, 4.6, { roofH: 2.0 });
   // outer wall of the yard: tall behind, low in front
-  for (let i = 0; i < 6; i++) block(STONE, FRONT - 2.6 - i * 1.5, 0.85, -HALF - 1.2, 1.5, 1.7, 0.5);
-  for (let i = 0; i < 6; i++) block(PALE, FRONT - 2.6 - i * 1.5, 1.9, -HALF - 1.2, 0.75, 0.4, 0.5);
-  for (let i = 0; i < 7; i++) block(STONE, FRONT - 2.2 - i * 1.5, 0.35, HALF + 1.0, 1.5, 0.7, 0.45);
+  for (let i = 0; i < 6 + shift / 1.5; i++) block(STONE, FRONT - 2.6 - i * 1.5, 0.85, -HALF - 1.2, 1.5, 1.7, 0.5);
+  for (let i = 0; i < 6 + shift / 1.5; i++) block(PALE, FRONT - 2.6 - i * 1.5, 1.9, -HALF - 1.2, 0.75, 0.4, 0.5);
+  for (let i = 0; i < 7 + shift / 1.5; i++) block(STONE, FRONT - 2.2 - i * 1.5, 0.35, HALF + 1.0, 1.5, 0.7, 0.45);
   // yard clutter: a store hut, barrels
-  b.piece(kx, 0.7, 5.2, () => {
-    b.at(kx + 0.4, 0.6, 5.2).box({ m: "wood", c: rgb(0x8a6b47), scale: 0.6 }, 2.6, 1.2, 2.6).end();
-    for (const s of [1, -1]) b.at(kx + 0.4 + s * 0.72, 1.62, 5.2, 0, 0, s * -0.62).box({ m: "straw", c: rgb(0xa98a4e), scale: 1.4 }, 1.9, 0.14, 3.1).end();
+  if (yard.hut !== null) b.piece(kx, 0.7, yard.hut, () => {
+    b.at(kx + 0.4, 0.6, yard.hut).box({ m: "wood", c: rgb(0x8a6b47), scale: 0.6 }, 2.6, 1.2, 2.6).end();
+    for (const s of [1, -1]) b.at(kx + 0.4 + s * 0.72, 1.62, yard.hut, 0, 0, s * -0.62).box({ m: "straw", c: rgb(0xa98a4e), scale: 1.4 }, 1.9, 0.14, 3.1).end();
   });
   for (let i = 0; i < 4; i++) {
-    const z = 7.2 + (i % 2) * 0.7, x = kx + 1.4 + (i >> 1) * 0.72;
+    const z = yard.barrels + (i % 2) * 0.7, x = kx + 1.4 + (i >> 1) * 0.72;
     b.piece(x, 0.4, z, () => b.at(x, 0, z).loft(WOOD, [[0, 0.24, 0.24, 0, 0, 0.6], [0.35, 0.31, 0.31], [0.7, 0.24, 0.24]], 9).end());
   }
   return b.build();
@@ -191,10 +201,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.026, 0.022), soot * 0.82);
 `;
 
 export class Castles {
-  constructor(scene, layers, low) {
+  constructor(scene, layers, low, rules) {
     this.scene = scene;
+    const yard = YARD[rules.lanes];
+    const half = (rules.lanes * LANE) / 2;
+    const back = yardShift(rules.farmCols);
+    this.half = half;
+    /** Where smoke rises from a burning castle: distance behind the wall, height, Z. */
+    this.smoke = [[7.6 + back, 5.6, yard.tower + 0.2], [1.1, 4.4, -half - 0.8], [9.6 + back, 4.8, yard.keep + 0.6], [1.2, 1.6, half - 4.8]];
     this.level = [0, 0];
-    const geometry = buildCastle(low);
+    this.maxHp = CASTLE.hp;
+    const geometry = (this.geometry = buildCastle(low, rules));
     this.sets = [0, 1].map((right) => {
       const uniforms = {
         uLayers: { value: layers },
@@ -244,7 +261,7 @@ export class Castles {
   /** Returns the damage stage 0..4 (4 = fallen). */
   setHp(side, hp, quiet = false) {
     const s = this.of(side);
-    const k = hp / CASTLE.hp;
+    const k = hp / this.maxHp;
     const stage = hp <= 0 ? 4 : CASTLE.stages.filter((v) => k <= v).length;
     s.target = Math.min(3, stage);
     if (quiet) s.damage = s.target;
@@ -254,6 +271,10 @@ export class Castles {
   collapse(side) {
     const s = this.of(side);
     if (s.fall < 0) s.fall = 0;
+  }
+  dispose() {
+    this.geometry.dispose();
+    for (const s of this.sets) s.mesh.material.dispose(), s.mesh.customDepthMaterial.dispose();
   }
   reset() {
     for (const s of this.sets) (s.damage = s.target = 0), (s.fall = -1);
@@ -268,4 +289,4 @@ export class Castles {
     }
   }
 }
-export const CASTLE_SPOTS = { front: FRONT, half: HALF, depth: DEPTH };
+export const CASTLE_FRONT = FRONT;

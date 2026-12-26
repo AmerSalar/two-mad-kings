@@ -17,6 +17,7 @@ These come from the owner. **Ask the owner before you change, remove or "improve
 
 **Map**
 - 8 horizontal lanes of 32 tiles. Each player owns 16 per lane: 12 defence tiles next to the castle, then 4 offence tiles next to the divider.
+- That is the standard map. The host may choose 4, 6 or 8 lanes and 1, 2 or 3 farm columns for a match (section 1a).
 - 1 castle wall tile per lane. Farm tiles are behind the castle. A divider marks the middle.
 - The map is wider than the screen, so players scroll sideways.
 - The grid is invisible. It appears only while placing a card, on the tiles where that card may go.
@@ -46,13 +47,17 @@ These come from the owner. **Ask the owner before you change, remove or "improve
 - The card interface works like a classic garden-defence game: easy to select, quick to place.
 - The host's computer is the server.
 
+**1a. Match rules** (asked for by the owner, December 2026)
+- Before a match the host chooses the lanes (4, 6, 8), the farm columns (1, 2, 3) and any mix of game modes: 2x Wheat, 1 HP castles, Faster offence, No cooldown. The guest sees them, and any change means both press Ready again. Practice has the same choices.
+- The rest of this section describes the standard rules. A mode may change only the numbers in its own entry. The balance tools measure the standard rules only.
+
 Two defaults that also need the owner's word: there is no time limit and no sudden death, and every card costs more than the Farmer.
 
 ## 2. Map of the code
 
 | Folder | What | May import |
 | --- | --- | --- |
-| `js/config/` | title, map, economy, castle, network, quality | nothing |
+| `js/config/` | title, map, match rules, economy, castle, network, quality | only other `config` files |
 | `js/engine/` | the rules. Pure: no DOM, no Three.js, no network, no clock, no `Math.random` | `config` |
 | `js/engine/abilities/` | small reusable abilities | nothing from the game |
 | `js/data/` | cards, registry, ready-made decks | `engine` |
@@ -65,6 +70,8 @@ Two defaults that also need the owner's word: there is no time limit and no sudd
 | `tests/`, `tools/balance/` | checks. Node only, no packages | `engine`, `data`, `ai`, `net` |
 
 How a match runs: `MatchServer` (`net/server.js`) lives in a Web Worker and owns the only `Match` (`engine/match.js`), at 20 ticks per second. It sends each player messages and position snapshots. `ClientView` (`net/view.js`) turns those into what one player may see. Host, guest and practice all use the same `ClientView`, and the renderer and the interface read nothing else.
+
+**Match rules.** `js/config/matchRules.js` holds the choices, `cleanRules` (for storage and peer data) and `tuning` (the numbers of the chosen modes). The rules travel as `{ lanes, farmCols, modes }` from `HostSession` to the `Match`, the `Bot`, and every `ClientView` (`view.rules`, `view.tune`). `MAP.lanes` and `MAP.farmCols` are only the standard, and the largest number of lanes: in a match read `match.lanes`, `view.rules` or `layout.lanes`. The renderer builds one battlefield per size and keeps the standard one and the last other one. A new mode is one entry in `MODES`, if it changes a number that `tuning` already knows.
 
 The engine is exactly symmetric for both sides, and gives the same result for the same seed. Positions are rounded to 1/4096 tile and deaths are handled at the end of a step. Keep it that way: `tests/rules.test.js` checks it.
 

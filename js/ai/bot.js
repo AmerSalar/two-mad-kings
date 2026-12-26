@@ -1,7 +1,8 @@
 // A bot that plays by the same rules as people. It reads the board (public), and only its OWN
 // wheat, deck and recharge times. It judges cards by their numbers and abilities, never by name,
 // so new cards work without touching this file.
-import { MAP, FARM_TILES, WALL_TILE } from "../config/map.js";
+import { MAP, WALL_TILE } from "../config/map.js";
+import { STANDARD } from "../config/matchRules.js";
 import { createRng } from "../engine/rng.js";
 import { isBlocker, isRanger } from "../engine/rules.js";
 
@@ -27,14 +28,21 @@ const dpsOf = (card) => {
 const isTrick = (card) => card.abilities.some((a) => ["mine", "grenade", "spikes", "ignite"].includes(a.type));
 
 export class Bot {
-  constructor({ side, level = "hard", style = "balanced", seed = 1 }) {
+  constructor({ side, level = "hard", style = "balanced", seed = 1, rules = STANDARD }) {
     this.side = side;
     this.level = LEVELS[level];
     this.style = STYLES[style];
+    this.lanes = rules.lanes;
+    this.farmCols = rules.farmCols;
+    // smaller or larger farms: the same share of the fields as on the standard map
+    const fields = rules.lanes * rules.farmCols;
+    this.farmers = Math.max(1, Math.round((this.level.farmers * fields) / (STANDARD.lanes * STANDARD.farmCols)));
+    this.early = Math.min(this.style.early, fields);
+    this.settled = Math.min(7, Math.ceil(this.farmers * 0.85)); // farmers it wants before a siege
     this.rng = createRng(seed * 7919 + side * 104729 + 17);
     this.next = 5 + this.rng.int(10);
     this.plan = null;
-    this.push = this.rng.int(MAP.lanes);
+    this.push = this.rng.int(this.lanes);
     this.pushLeft = 3;
   }
 
@@ -80,12 +88,12 @@ export class Bot {
     for (const f of foes) {
       hp += f.hp + f.shield * 0.8;
       const d = this.dist(f);
-      if (d < near) (near = d), (speed = Math.max(0.2, f.speed));
+      if (d < near) (near = d), (speed = Math.max(0.2, f.speed * m.tune.offence));
     }
     let dps = 0;
     let wallHp = 0;
     let front = -1;
-    for (let l = Math.max(0, lane - 1); l <= Math.min(MAP.lanes - 1, lane + 1); l++) {
+    for (let l = Math.max(0, lane - 1); l <= Math.min(this.lanes - 1, lane + 1); l++) {
       for (const u of m.defenders[l][side]) {
         if (!isRanger(u.card) || (l !== lane && !u.card.attack.lanes)) continue;
         dps += dpsOf(u.card);
@@ -105,7 +113,7 @@ export class Bot {
   }
 
   decide() {
-    const lanes = Array.from({ length: MAP.lanes }, (_, l) => this.survey(l));
+    const lanes = Array.from({ length: this.lanes }, (_, l) => this.survey(l));
     const urgent = lanes
       .filter((s) => s.foes.length && s.dps + s.tricks * 25 < s.need * 1.15 && s.near < 24)
       .sort((a, b) => a.near - b.near || b.need - a.need);
@@ -117,11 +125,11 @@ export class Bot {
     }
     const farms = this.m.farmers[this.side].length;
     const minutes = this.m.time / 60;
-    const goal = Math.min(this.level.farmers, this.style.opening + minutes * 5);
-    if (farms < goal || farms < this.style.early) {
+    const goal = Math.min(this.farmers, this.style.opening + minutes * 5);
+    if (farms < goal || farms < this.early) {
       const cmd = this.farm();
       if (cmd) return cmd;
-      if (farms < this.style.early) return null;
+      if (farms < this.early) return null;
     }
     const siege = this.siege(lanes, minutes, farms);
     if (siege !== undefined) return siege;
@@ -152,7 +160,7 @@ export class Bot {
       if (this.m.tick >= this.assault.until || this.me.wheat < 150) this.assault = null;
       return null;
     }
-    if (farms < 7 || minutes < 3) return undefined;
+    if (farms < this.settled || minutes < 3) return undefined;
     const late = Math.min(12, Math.max(0, minutes - 9));
     if (this.saving === undefined) {
       // a long match must be decided some day: every style commits more and more
@@ -177,8 +185,8 @@ export class Bot {
   farm() {
     const card = this.hand.find((c) => c.category === "economy");
     if (!this.can(card)) return null;
-    for (const tile of FARM_TILES) {
-      for (let lane = 0; lane < MAP.lanes; lane++) {
+    for (let tile = WALL_TILE - 1; tile >= WALL_TILE - this.farmCols; tile--) {
+      for (let lane = 0; lane < this.lanes; lane++) {
         if (!this.m.unitAt(this.side, lane, tile)) return { type: "place", card: card.id, lane, tile };
       }
     }
@@ -224,7 +232,7 @@ export class Bot {
         for (let t = Math.min(7, Math.floor(near) - 3); t > 1; t--) if (this.free(lane, t)) { tile = t; break; }
       }
       let w = dpsOf(card) / card.cost;
-      if (card.attack.lanes) w *= lane > 0 && lane < MAP.lanes - 1 ? 2.1 : 1.5;
+      if (card.attack.lanes) w *= lane > 0 && lane < this.lanes - 1 ? 2.1 : 1.5;
       if (card.attack.shot === "lob" && foes.some((f) => f.shield > 0)) w *= 1.8;
       if (get("slow")) w *= mine.some((u) => ability(u.card, "slow")) ? 0.8 : 1.9;
       if ((get("pierce") || get("splash")) && foes.length < 2) w *= 0.75;
@@ -254,10 +262,10 @@ export class Bot {
       for (let t = 0; t < MAP.defenceTiles; t++) {
         if (!this.free(lane, t)) continue;
         let value = 0;
-        for (let l = Math.max(0, lane - pot.lanes); l <= Math.min(MAP.lanes - 1, lane + pot.lanes); l++) {
+        for (let l = Math.max(0, lane - pot.lanes); l <= Math.min(this.lanes - 1, lane + pot.lanes); l++) {
           for (const f of this.m.troops[l][1 - this.side]) {
             if (f.hidden) continue;
-            const ahead = this.dist(f) - f.speed * pot.delay * (f.state === "walk" ? 1 : 0);
+            const ahead = this.dist(f) - f.speed * this.m.tune.offence * pot.delay * (f.state === "walk" ? 1 : 0);
             if (Math.abs(ahead - t - 0.5) <= pot.tiles + 0.4) value += Math.min(pot.damage, f.hp) * (f.card.cost / f.maxHp);
           }
         }
@@ -308,7 +316,7 @@ export class Bot {
   choosePlan(lanes, minutes) {
     const bare = lanes.filter((s) => s.dps < 8).length;
     let attack = this.style.attack;
-    if (minutes > 1 && bare > 4) attack -= 0.2;
+    if (minutes > 1 && bare > this.lanes / 2) attack -= 0.2;
     if (minutes > 6) attack += Math.min(0.4, (minutes - 6) * 0.03);
     const wantAttack = this.rng.next() < attack;
     const options = [];
@@ -318,7 +326,7 @@ export class Bot {
       let w;
       if (wantAttack) w = Math.max(...lanes.map((s) => this.attackValue(card, s)));
       else w = Math.max(0, ...lanes.map((s) => this.spotFor(card, s, s.foes.length > 0)?.w ?? 0));
-      const income = this.m.farmers[this.side].length * 1.67;
+      const income = this.m.farmers[this.side].length * 1.67 * this.m.tune.wheat;
       const wait = Math.max(0, card.cost - this.me.wheat) / Math.max(1, income);
       if (w > 0) options.push({ card, attack: wantAttack, w: (w * w) / (1 + wait * 0.06), until: this.m.tick + 500 });
     }

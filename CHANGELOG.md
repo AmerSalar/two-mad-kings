@@ -1,5 +1,16 @@
 # Changelog of Two Mad Kings
 
+## 1.3.0 (December 2026)
+
+**Match rules** (asked for by the owner)
+- The host chooses 4, 6 or 8 lanes and 1, 2 or 3 wheat columns. The castles, fields, camera and small map follow
+- Four game modes that can be combined: 2x Wheat, 1 HP castles, Faster offence, No cooldown
+- The guest sees the rules in the room. When the host changes them, both players press Ready again
+- Practice has the same choices, and the bots play every size. The last choice is remembered
+- Standard rules play exactly as before: no card, limit, seed or baseline changed. Other rules are not balance-tested
+- Both players need this version
+- Low screens: the Ready button always stays in reach
+
 ## 1.2.0 (December 2026)
 
 **Stronger defence** (planned rebalance, asked for by the owner: mass attacks on one lane could not be stopped)
