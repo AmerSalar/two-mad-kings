@@ -49,8 +49,8 @@ The host sets the match rules in the room, and the guest sees them before pressi
 - **Deck:** one of 14, and both players play it, so nobody has better cards. **Decks** in the menu shows them all. In practice the bot plays the same deck as you
 - **Lanes:** 4, 6 or 8
 - **Wheat columns:** 1, 2 or 3
+- **2x Wheat**, on or off, with any game mode: farmers harvest twice as much
 - **Game mode**, one at a time, or none:
-  - **2x Wheat:** farmers harvest twice as much
   - **1 HP castles:** the first hit on a castle wins
   - **Faster offence:** attackers walk and strike 1.5 times as fast
   - **No cooldown:** cards need no time to recharge. The Fire-Pot Grenadier, Powder Trapper, Ballista Crew, Volley Captain, Catapult Crew and Repeating Crossbowman are banned
@@ -59,7 +59,7 @@ The host sets the match rules in the room, and the guest sees them before pressi
 
 The deck stays as it is: banned cards are dimmed when choosing it, and missing from the card bar during the match.
 
-The standard rules are 8 lanes, 2 wheat columns and no game mode. The cards are balanced for those.
+The standard rules are 8 lanes, 2 wheat columns, no 2x Wheat and no game mode. The cards are balanced for those.
 
 ## When joining does not work
 

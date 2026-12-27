@@ -314,7 +314,7 @@ test("garbage from a peer cannot crash the host", async () => {
 
 test("the host's match rules reach the guest, the match and a guest who reloads", async () => {
   const { host, guest, log, workers, connect } = room();
-  const rules = { lanes: 4, farmCols: 3, mode: "frailCastles", deck: "iron-wall" };
+  const rules = { lanes: 4, farmCols: 3, doubleWheat: true, mode: "frailCastles", deck: "iron-wall" };
   let again = null;
   try {
     await guest.join();
@@ -335,7 +335,7 @@ test("the host's match rules reach the guest, the match and a guest who reloads"
     await until(() => guest.playing);
     for (const n of ["host", "guest"]) assert.deepEqual(log[n].find((x) => x[0] === "start")[1].rules, rules);
     const m = workers[0].server.match;
-    assert.deepEqual([m.lanes, m.farmCols, m.players[1].castle], [4, 3, 1]);
+    assert.deepEqual([m.lanes, m.farmCols, m.players[1].castle, m.tune.wheat], [4, 3, 1, 2]);
     host.setRules({ lanes: 8 });
     assert.equal(host.rules.lanes, 4, "fixed during a match");
     const resume = guest.ticket();

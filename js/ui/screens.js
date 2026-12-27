@@ -1,7 +1,7 @@
 // Every screen outside the match itself.
 import { TAGLINE, TITLE, GAME_VERSION } from "../config/title.js";
 import { MAP } from "../config/map.js";
-import { FARM_CHOICES, LANE_CHOICES, MODES, STANDARD, cleanRules, describeRules, isBanned, tuning } from "../config/matchRules.js";
+import { DOUBLE_WHEAT, FARM_CHOICES, LANE_CHOICES, MODES, STANDARD, cleanRules, describeRules, isBanned, tuning } from "../config/matchRules.js";
 import { NETWORK } from "../config/network.js";
 import { CARDS, CARD_LIST } from "../data/cards.js";
 import { READY_DECKS, deckOf } from "../data/decks.js";
@@ -59,7 +59,7 @@ const nameField = (app) => h("label", { class: "field" }, "Your name", h("input"
   oninput: (e) => { app.store.settings.name = e.target.value.slice(0, 18); app.store.saveSettings(); },
 }));
 
-/** The match rules: lanes, wheat columns and one game mode. The choice is remembered for next time. */
+/** The match rules: lanes, wheat columns, 2x Wheat and one game mode. The choice is remembered for next time. */
 function rulesPicker(app, onchange) {
   const store = app.store;
   const el = h("div", { class: "rules" });
@@ -76,11 +76,14 @@ function rulesPicker(app, onchange) {
       choices.map((n) => h("button", { type: "button", role: "radio", "aria-checked": String(n === now), class: n === now ? "on" : "", "data-focus": `${key}${n}`, onclick: () => n !== now && set({ [key]: n }) }, n))));
   };
   const draw = () => {
-    const now = store.settings.rules.mode;
+    const { mode: now, doubleWheat } = store.settings.rules;
     const focus = el.contains(document.activeElement) ? document.activeElement.dataset.focus : null; // for the keyboard
     el.replaceChildren(
       h("div", { class: "rule-sizes" }, row("Lanes", "lanes", LANE_CHOICES), row("Wheat columns", "farmCols", FARM_CHOICES),
         btn("Standard rules", () => set({ ...STANDARD, deck: store.settings.rules.deck }), "small quiet")),
+      h("div", { class: "modes" }, h("label", { class: "check" },
+        h("input", { type: "checkbox", checked: doubleWheat, "data-focus": "double-wheat", onchange: (e) => set({ doubleWheat: e.target.checked }) }),
+        h("span", {}, DOUBLE_WHEAT.name, h("small", {}, DOUBLE_WHEAT.text)))),
       h("div", { class: "modes", role: "radiogroup", "aria-label": "Game mode" }, [[null, { name: "No game mode", text: "The normal game" }], ...Object.entries(MODES)].map(([id, m]) => h("label", { class: "check" },
         h("input", { type: "radio", name: "game-mode", checked: id === now, "data-focus": `mode-${id}`, onchange: () => set({ mode: id }) }),
         h("span", {}, m.name, h("small", {}, m.text))))));
@@ -234,7 +237,7 @@ export function howTo(app) {
     step("Man the wall", "Any ranger can stand on the castle wall, one per lane. Nobody can kill them there, but they reach less of the lane.", pic("longbowman")),
     step("Attack", `Attackers go on your ${MAP.offenceTiles} front tiles and march at once. They fight whatever they meet, then hit the castle wall until they die or it falls.`, pic("militia", "ironclad")),
     step("Counter your enemy", "Lobbed stones go over shields. Caltrops wreck War Wagons. Tower Guards cannot be vaulted or climbed. The card library explains every card.", pic("slinger", "caltrop-engineer", "tower-guard")),
-    step("Change the rules", `The host can choose ${LANE_CHOICES.join(", ")} lanes, ${FARM_CHOICES.join(", ")} wheat columns, one game mode, and the deck. Both players play the same deck. Game modes: ${Object.values(MODES).map((m) => m.name).join(", ")}. The cards are balanced for the standard rules.`, pic("standard-bearer")),
+    step("Change the rules", `The host can choose ${LANE_CHOICES.join(", ")} lanes, ${FARM_CHOICES.join(", ")} wheat columns, ${DOUBLE_WHEAT.name}, one game mode, and the deck. Both players play the same deck. Game modes: ${Object.values(MODES).map((m) => m.name).join(", ")}. The cards are balanced for the standard rules.`, pic("standard-bearer")),
     h("article", { class: "keys" }, h("div", {}, h("h3", {}, "Controls"), h("dl", { class: "facts" }, [
       ["Pick a card", `Click it, or press ${keyName(k.slots[0])} to ${keyName(k.slots[11])}, and ${keyName(k.farmer)} for the Farmer`], ["Place it", "Click a lit tile, or drag the card there"], ["Place again", "Hold Shift while you click"], ["Cancel", "Right-click or Esc"],
       ["Shovel", `${keyName(k.shovel)}: removes one of your defenders, with no refund`], ["Look around", `${keyName(k.left)} and ${keyName(k.right)}, arrow keys, screen edges, drag, or the small map`], ["Zoom", "Mouse wheel"], ["Last alert", keyName(k.alert)], ["Your castle", keyName(k.home)],

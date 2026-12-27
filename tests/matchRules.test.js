@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CASTLE } from "../js/config/castle.js";
 import { MAP } from "../js/config/map.js";
-import { FARM_CHOICES, LANE_CHOICES, MODES, STANDARD, cleanRules, describeRules, isBanned, rechargeOf, tuning, withExtras } from "../js/config/matchRules.js";
+import { DOUBLE_WHEAT, FARM_CHOICES, LANE_CHOICES, MODES, STANDARD, cleanRules, describeRules, isBanned, rechargeOf, tuning, withExtras } from "../js/config/matchRules.js";
 import { Match } from "../js/engine/match.js";
 import { deckOf } from "../js/data/decks.js";
 import { Bot } from "../js/ai/bot.js";
@@ -18,15 +18,15 @@ const game = (rules, wheat = 1e6) => {
 };
 
 test("standard rules are the LOCKED map, and change no number", () => {
-  assert.deepEqual([STANDARD.lanes, STANDARD.farmCols, STANDARD.mode], [MAP.lanes, MAP.farmCols, null]);
+  assert.deepEqual([STANDARD.lanes, STANDARD.farmCols, STANDARD.doubleWheat, STANDARD.mode], [MAP.lanes, MAP.farmCols, false, null]);
   assert.deepEqual(tuning(STANDARD), { wheat: 1, offence: 1, recharge: 1, castleHp: CASTLE.hp, offenceFrom: 12, bans: [], extras: {} });
   assert.ok(CARD_LIST.every((c) => !isBanned(c, tuning(STANDARD))));
   assert.deepEqual([LANE_CHOICES, FARM_CHOICES], [[4, 6, 8], [1, 2, 3]]);
 });
 
 test("rules from outside are checked", () => {
-  for (const bad of [null, undefined, 5, "x", [], {}, { lanes: 5, farmCols: 0, mode: ["noCooldown"] }, { lanes: "4", mode: "constructor" }, { mode: "__proto__" }, { mode: {} }, { modes: ["doubleWheat"] }, { lanes: 1e9, farmCols: NaN }]) assert.deepEqual(cleanRules(bad), { ...STANDARD });
-  assert.deepEqual(cleanRules({ lanes: 4, farmCols: 3, mode: "noCooldown", x: 1 }), { lanes: 4, farmCols: 3, mode: "noCooldown", deck: STANDARD.deck });
+  for (const bad of [null, undefined, 5, "x", [], {}, { lanes: 5, farmCols: 0, mode: ["noCooldown"] }, { lanes: "4", mode: "constructor" }, { mode: "__proto__" }, { mode: {} }, { modes: ["noCooldown"] }, { doubleWheat: "true" }, { doubleWheat: 1 }, { lanes: 1e9, farmCols: NaN }]) assert.deepEqual(cleanRules(bad), { ...STANDARD });
+  assert.deepEqual(cleanRules({ lanes: 4, farmCols: 3, doubleWheat: true, mode: "noCooldown", x: 1 }), { lanes: 4, farmCols: 3, doubleWheat: true, mode: "noCooldown", deck: STANDARD.deck });
   for (const deck of [5, {}, "", "A b", "x".repeat(41), "../x"]) assert.equal(cleanRules({ deck }).deck, STANDARD.deck);
   assert.equal(deckOf(cleanRules({ deck: "royal-guard" })).name, "Royal Guard");
   for (const deck of ["gone", "constructor"]) assert.equal(deckOf(cleanRules({ deck })).id, STANDARD.deck);
@@ -48,12 +48,24 @@ test("every size: cards go on its lanes and farm tiles, and nowhere else", () =>
 });
 
 test("2x Wheat doubles the harvest, not the start", () => {
-  const m = game({ mode: "doubleWheat" }, 0);
+  const m = game({ doubleWheat: true }, 0);
   assert.equal(m.players[0].wheat, CARDS.farmer.cost);
   m.place(0, "farmer", 0, -2);
   const log = run(m, 6.1);
   assert.equal(m.players[0].wheat, 20);
   assert.equal(log.find((e) => e.t === "harvest").amount, 20);
+});
+
+test("2x Wheat goes with every game mode, and changes only the harvest", () => {
+  for (const mode of ALL) {
+    assert.deepEqual(tuning({ mode, doubleWheat: true }), { ...tuning({ mode }), wheat: 2 }, String(mode));
+    const text = describeRules(cleanRules({ mode, doubleWheat: true }));
+    assert.ok(text.includes(DOUBLE_WHEAT.name) && text.includes(mode ? MODES[mode].name : "No game mode"), text);
+    assert.ok(!describeRules(cleanRules({ mode })).includes(DOUBLE_WHEAT.name));
+    const m = game({ mode, doubleWheat: true }, 0);
+    m.place(0, "farmer", 0, -2);
+    assert.equal(run(m, 6.1).find((e) => e.t === "harvest").amount, 20, String(mode));
+  }
 });
 
 test("1 HP castles fall at the first hit", () => {
@@ -195,8 +207,8 @@ test("offence only: a troop placed on an enemy's tile fights it, even at the cas
 });
 
 test("bots play every mode, and use no banned card", () => {
-  for (const mode of ALL) {
-    const rules = cleanRules({ mode });
+  for (const mode of ALL) for (const doubleWheat of [false, true]) {
+    const rules = cleanRules({ mode, doubleWheat });
     const m = new Match({ seed: 4, decks: [KINGS, READY_DECKS[2].cards], cards: CARDS, rules });
     const bots = [0, 1].map((side) => new Bot({ side, seed: 4, rules }));
     let troops = 0;

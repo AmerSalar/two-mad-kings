@@ -1,5 +1,13 @@
 # Changelog of Two Mad Kings
 
+## 1.5.0 (December 2026)
+
+**Match rules** (asked for by the owner)
+- 2x Wheat is no longer a game mode but a switch of its own: on or off, with any game mode or none
+- With No cooldown it no longer stalls, now that the strongest defenders are banned there: between bots no match of 112 stayed unfinished, and the median falls from 15 to 7 minutes. With Offence only, no cooldown 9% stayed unfinished, against 4.5% without it
+- `simulate.js` and `decks.js` can play it: `--double-wheat`
+- Both players need this version. No card, limit, seed or baseline changed
+
 ## 1.4.0 (December 2026)
 
 **Game modes** (asked for by the owner: with 2x Wheat and No cooldown together, a defence could not be beaten)

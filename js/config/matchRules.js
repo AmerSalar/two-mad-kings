@@ -7,6 +7,9 @@ export const LANE_CHOICES = Object.freeze([4, 6, 8]);
 export const FARM_CHOICES = Object.freeze([1, 2, 3]);
 export const MAX_FARM_COLS = Math.max(...FARM_CHOICES);
 
+/** A switch of its own: it goes with every game mode, and with none. */
+export const DOUBLE_WHEAT = Object.freeze({ name: "2x Wheat", text: "Farmers harvest twice as much", wheat: 2 });
+
 /*
  * MODES: one of these at a time, or none. `bans` lists the cards that a mode does not allow: a card is out
  * when it fits every condition of one entry (category, tag, ability, or at least this recharge).
@@ -15,7 +18,6 @@ export const MAX_FARM_COLS = Math.max(...FARM_CHOICES);
 const POWDER_AND_POTS = [{ tag: "instant" }, { tag: "trap" }]; // they kill whole groups at once
 const ONLY_TROOPS = [{ category: "defence" }, { ability: "detonate" }]; // a troop that blows up is the same thing
 export const MODES = Object.freeze({
-  doubleWheat: { name: "2x Wheat", text: "Farmers harvest twice as much", wheat: 2 },
   frailCastles: { name: "1 HP castles", text: "The first hit on a castle wins", castleHp: 1 },
   fastOffence: { name: "Faster offence", text: "Attackers walk and strike 1.5 times as fast", offence: 1.5 },
   noCooldown: {
@@ -33,7 +35,7 @@ export const MODES = Object.freeze({
 });
 
 /** The normal game, which the cards are balanced for. */
-export const STANDARD = Object.freeze({ lanes: MAP.lanes, farmCols: MAP.farmCols, mode: null, deck: "rain-of-arrows" });
+export const STANDARD = Object.freeze({ lanes: MAP.lanes, farmCols: MAP.farmCols, doubleWheat: false, mode: null, deck: "rain-of-arrows" });
 
 /** Checks rules from storage or from the other player. Whatever is not allowed becomes standard.
  *  deck: only its form is checked here, and `deckOf` in data/decks.js finds the deck. */
@@ -42,14 +44,15 @@ export function cleanRules(raw) {
   return {
     lanes: LANE_CHOICES.includes(r.lanes) ? r.lanes : STANDARD.lanes,
     farmCols: FARM_CHOICES.includes(r.farmCols) ? r.farmCols : STANDARD.farmCols,
+    doubleWheat: r.doubleWheat === true,
     mode: typeof r.mode === "string" && Object.hasOwn(MODES, r.mode) ? r.mode : null,
     deck: typeof r.deck === "string" && /^[a-z0-9-]{1,40}$/.test(r.deck) ? r.deck : STANDARD.deck,
   };
 }
 
-/** The numbers of a match: the standard ones, with those of the chosen mode instead. */
-export function tuning({ mode }) {
-  const standard = { wheat: 1, offence: 1, recharge: 1, castleHp: CASTLE.hp, offenceFrom: MAP.defenceTiles, bans: [], extras: {} };
+/** The numbers of a match: the standard ones, with those of 2x Wheat and of the chosen mode instead. */
+export function tuning({ doubleWheat, mode }) {
+  const standard = { wheat: doubleWheat ? DOUBLE_WHEAT.wheat : 1, offence: 1, recharge: 1, castleHp: CASTLE.hp, offenceFrom: MAP.defenceTiles, bans: [], extras: {} };
   const { name, text, ...changes } = MODES[mode] ?? {};
   return { ...standard, ...changes };
 }
@@ -68,6 +71,6 @@ export const rechargeOf = (card, tune) => tune.extras[card.id] ?? card.recharge 
 /** The cards a player has in the match: the deck, and what the mode adds to it. */
 export const withExtras = (deck, tune) => [...new Set([...deck, ...Object.keys(tune.extras)])];
 
-/** One line of plain text, such as "6 lanes, 3 wheat columns. 2x Wheat: Farmers harvest twice as much". */
-export const describeRules = ({ lanes, farmCols, mode }) =>
-  `${lanes} lanes, ${farmCols} wheat ${farmCols === 1 ? "column" : "columns"}. ${mode ? `${MODES[mode].name}: ${MODES[mode].text}` : "No game mode"}.`;
+/** One line of plain text, such as "6 lanes, 3 wheat columns. 2x Wheat: Farmers harvest twice as much. No game mode.". */
+export const describeRules = ({ lanes, farmCols, doubleWheat, mode }) =>
+  `${lanes} lanes, ${farmCols} wheat ${farmCols === 1 ? "column" : "columns"}. ${doubleWheat ? `${DOUBLE_WHEAT.name}: ${DOUBLE_WHEAT.text}. ` : ""}${mode ? `${MODES[mode].name}: ${MODES[mode].text}` : "No game mode"}.`;

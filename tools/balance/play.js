@@ -6,8 +6,8 @@ import { cleanRules } from "../../js/config/matchRules.js";
 
 export const LIMIT_MINUTES = 30;
 
-export function playMatch({ seed, decks, styles, level = "hard", cards = CARDS, castleHp, mode = null }) {
-  const rules = cleanRules({ mode });
+export function playMatch({ seed, decks, styles, level = "hard", cards = CARDS, castleHp, mode = null, doubleWheat = false }) {
+  const rules = cleanRules({ mode, doubleWheat });
   const match = new Match({ seed, decks, cards, castleHp, rules });
   const bots = [0, 1].map((side) => new Bot({ side, level, style: styles[side], seed, rules }));
   const limit = LIMIT_MINUTES * 60 * 20;

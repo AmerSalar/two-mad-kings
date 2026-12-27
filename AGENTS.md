@@ -48,7 +48,8 @@ These come from the owner. **Ask the owner before you change, remove or "improve
 - The host's computer is the server.
 
 **1a. Match rules** (asked for by the owner, December 2026)
-- Before a match the host chooses the lanes (4, 6, 8), the farm columns (1, 2, 3) and at most one game mode: 2x Wheat, 1 HP castles, Faster offence, No cooldown, Offence only, or Offence only with no cooldown. The guest sees them, and any change means both press Ready again. Practice has the same choices, and the bot plays the player's deck.
+- Before a match the host chooses the lanes (4, 6, 8), the farm columns (1, 2, 3), 2x Wheat on or off, and at most one game mode: 1 HP castles, Faster offence, No cooldown, Offence only, or Offence only with no cooldown. The guest sees them, and any change means both press Ready again. Practice has the same choices, and the bot plays the player's deck.
+- 2x Wheat is not a game mode but a switch of its own, which goes with every mode.
 - No cooldown bans the cards that kill at once and the strongest defenders.
 - Offence only: only the Farmer and attackers. They may be placed on all 16 tiles in front of the own castle, because they must defend it too.
 - Offence only with no cooldown also gives both players the Fire-Pot Grenadier, with a recharge of its own, as a backup for a lost lane. The deck itself stays 1 + 6 + 6.
@@ -74,7 +75,7 @@ Two defaults that also need the owner's word: there is no time limit and no sudd
 
 How a match runs: `MatchServer` (`net/server.js`) lives in a Web Worker and owns the only `Match` (`engine/match.js`), at 20 ticks per second. It sends each player messages and position snapshots. `ClientView` (`net/view.js`) turns those into what one player may see. Host, guest and practice all use the same `ClientView`, and the renderer and the interface read nothing else.
 
-**Match rules.** `js/config/matchRules.js` holds the choices, `cleanRules` (for storage and peer data) and `tuning` (the numbers of the chosen mode) and `isBanned`. The rules travel as `{ lanes, farmCols, mode, deck }` from `HostSession` to the `Match`, the `Bot`, and every `ClientView` (`view.rules`, `view.tune`). `MAP.lanes` and `MAP.farmCols` are only the standard, and the largest number of lanes: in a match read `match.lanes`, `view.rules` or `layout.lanes`. The renderer builds one battlefield per size and keeps the standard one and the last other one. A new mode is one entry in `MODES`, if it changes a number that `tuning` already knows. `bans` picks cards by category, tag, ability or recharge, never by name, so a new card can be banned by its own numbers: check this when you add one. `extras` gives a card to both players with its own recharge: read `rechargeOf` and `withExtras`, not `card.recharge` and the deck. `deck` is the id of a deck, and `deckOf(rules)` in `js/data/decks.js` finds it.
+**Match rules.** `js/config/matchRules.js` holds the choices, `cleanRules` (for storage and peer data) and `tuning` (the numbers of 2x Wheat and the chosen mode) and `isBanned`. The rules travel as `{ lanes, farmCols, doubleWheat, mode, deck }` from `HostSession` to the `Match`, the `Bot`, and every `ClientView` (`view.rules`, `view.tune`). `MAP.lanes` and `MAP.farmCols` are only the standard, and the largest number of lanes: in a match read `match.lanes`, `view.rules` or `layout.lanes`. The renderer builds one battlefield per size and keeps the standard one and the last other one. A new mode is one entry in `MODES`, if it changes a number that `tuning` already knows. `bans` picks cards by category, tag, ability or recharge, never by name, so a new card can be banned by its own numbers: check this when you add one. `extras` gives a card to both players with its own recharge: read `rechargeOf` and `withExtras`, not `card.recharge` and the deck. `deck` is the id of a deck, and `deckOf(rules)` in `js/data/decks.js` finds it.
 
 The engine is exactly symmetric for both sides, and gives the same result for the same seed. Positions are rounded to 1/4096 tile and deaths are handled at the end of a step. Keep it that way: `tests/rules.test.js` checks it.
 
@@ -127,7 +128,7 @@ Fields:
 
 **Lane tests** (`node tools/balance/lanes.js`): single lanes at equal wheat, useful counters, and two guard rails: two unattended Archers do not hold forever, and one cheap troop needs minutes for a castle.
 
-**Simulator** (`node tools/balance/simulate.js`): whole matches between bots. `--patch file.json` tries numbers without editing cards, `--mode <id>` plays a game mode.
+**Simulator** (`node tools/balance/simulate.js`): whole matches between bots. `--patch file.json` tries numbers without editing cards, `--mode <id>` plays a game mode, `--double-wheat` turns on 2x Wheat.
 
 **Balance gate** (`node tools/balance/check.js --card <id>`): compares with `tools/balance/baseline.json`. It fails when the new card is outside 45-55%, or moves an existing card's win rate by more than 3 points. Without `--card` it is a short check of the whole game, which GitHub also runs on every change.
 
